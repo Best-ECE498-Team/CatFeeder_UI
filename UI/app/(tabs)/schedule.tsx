@@ -3,7 +3,7 @@ import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { usePawPlate } from "../../state/PawPlateContext";
 
 export default function ScheduleScreen() {
-  const { schedules, addSchedule, toggleSchedule, deleteSchedule } =
+  const { schedules, scheduleError, addSchedule, toggleSchedule, deleteSchedule } =
     usePawPlate();
 
   return (
@@ -26,6 +26,12 @@ export default function ScheduleScreen() {
       >
         <Text style={styles.primaryButtonText}>Add Demo Feeding Time</Text>
       </Pressable>
+
+      {scheduleError ? (
+        <Text accessibilityRole="alert" accessibilityLiveRegion="polite" style={styles.errorText}>
+          {scheduleError}
+        </Text>
+      ) : null}
 
       {schedules.length === 0 ? (
         <Text style={styles.emptyText}>No local demo schedules yet.</Text>
@@ -114,6 +120,10 @@ const styles = StyleSheet.create({
   emptyText: {
     fontSize: 15,
     color: "#6b7280",
+  },
+  errorText: {
+    color: "#991b1b",
+    fontSize: 14,
   },
   card: {
     padding: 16,

@@ -31,8 +31,10 @@ import {
 } from "../services/scheduleStorageService";
 import {
   detectFood,
+  getLatestDetection,
   getPawPlateStatus,
   PawPlateApiError,
+  type FoodDetectionResponse,
   type PawPlateStatus,
 } from "../services/pawplateApi";
 
@@ -43,6 +45,12 @@ export type ConnectionState =
   | "unknown";
 
 type BowlErrors = Record<BowlId, string | null>;
+
+type SavedData = {
+  bowlResults: BowlResults;
+  historyEvents: HistoryEvent[];
+  schedules: FeedingSchedule[];
+};
 
 type PawPlateContextValue = {
   bowlResults: BowlResults;
@@ -58,6 +66,7 @@ type PawPlateContextValue = {
   historyEvents: HistoryEvent[];
   clearHistory: () => Promise<void>;
   schedules: FeedingSchedule[];
+  scheduleError: string | null;
   addSchedule: () => Promise<void>;
   toggleSchedule: (id: string) => Promise<void>;
   deleteSchedule: (id: string) => Promise<void>;
@@ -71,8 +80,15 @@ const emptyBowlErrors: BowlErrors = {
   3: null,
 };
 
+const emptySavedData: SavedData = {
+  bowlResults: emptyBowlResults,
+  historyEvents: [],
+  schedules: [],
+};
+
 export function PawPlateProvider({ children }: { children: ReactNode }) {
-  const [bowlResults, setBowlResults] = useState<BowlResults>(emptyBowlResults);
+  const [savedData, setSavedData] = useState(emptySavedData);
+  const [latestPiDetection, setLatestPiDetection] = useState<FoodDetectionResponse | null>(null);
   const [bowlErrors, setBowlErrors] = useState<BowlErrors>(emptyBowlErrors);
   const [scanningBowlId, setScanningBowlId] = useState<BowlId | null>(null);
   const [status, setStatus] = useState<PawPlateStatus | null>(null);
@@ -80,34 +96,54 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
   const [connectionState, setConnectionState] =
     useState<ConnectionState>("unknown");
   const [isStatusLoading, setIsStatusLoading] = useState(false);
-  const [historyEvents, setHistoryEvents] = useState<HistoryEvent[]>([]);
-  const [schedules, setSchedules] = useState<FeedingSchedule[]>([]);
+  const [scheduleError, setScheduleError] = useState<string | null>(null);
   const isMounted = useRef(true);
   const scanInFlight = useRef(false);
+  const savedDataRef = useRef(emptySavedData);
+  const storageQueue = useRef(Promise.resolve());
+  const clearedBowlResults = useRef(false);
+
+  const enqueueStorage = useCallback((operation: () => Promise<void>) => {
+    const result = storageQueue.current.then(operation);
+    // A failed write must not prevent later operations from running.
+    storageQueue.current = result.catch(() => {});
+    return result;
+  }, []);
+
+  const updateSavedData = useCallback((changes: Partial<SavedData>) => {
+    const next = { ...savedDataRef.current, ...changes };
+    savedDataRef.current = next;
+    if (isMounted.current) setSavedData(next);
+  }, []);
 
   useEffect(() => {
+    let active = true;
     isMounted.current = true;
 
-    void loadSavedBowlResults().then((savedResults) => {
-      if (isMounted.current) {
-        setBowlResults(savedResults);
-      }
-    });
-    void loadHistoryEvents().then((savedEvents) => {
-      if (isMounted.current) {
-        setHistoryEvents(savedEvents);
-      }
-    });
-    void loadSchedules().then((savedSchedules) => {
-      if (isMounted.current) {
-        setSchedules(savedSchedules);
-      }
+    const restoration = enqueueStorage(async () => {
+      const [bowlResults, historyEvents, schedules] = await Promise.all([
+        loadSavedBowlResults(),
+        loadHistoryEvents(),
+        loadSchedules(),
+      ]);
+      if (active) updateSavedData({ bowlResults, historyEvents, schedules });
     });
 
+    void getLatestDetection().then(
+      async (detection) => {
+        await restoration;
+        if (active && !clearedBowlResults.current) setLatestPiDetection(detection);
+      },
+      (error) => {
+        if (active) console.warn("Unable to load latest PawPlate detection", error);
+      }
+    );
+
     return () => {
+      active = false;
       isMounted.current = false;
     };
-  }, []);
+  }, [enqueueStorage, updateSavedData]);
 
   const refreshStatus = useCallback(async () => {
     setIsStatusLoading(true);
@@ -148,6 +184,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         [bowlId]: null,
       }));
 
+      let saveErrorMessage: string | undefined;
       try {
         const detection = await detectFood(bowlId);
 
@@ -155,25 +192,21 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
           return;
         }
 
-        setBowlResults((currentResults) => {
+        setConnectionState("connected");
+        const event = createDetectionHistoryEvent(bowlId, detection);
+        await enqueueStorage(async () => {
           const nextResults = {
-            ...currentResults,
+            ...savedDataRef.current.bowlResults,
             [bowlId]: detection,
           };
 
-          void saveBowlResults(nextResults);
-          return nextResults;
-        });
+          saveErrorMessage = "Could not save the scan on this device. Please try again.";
+          await saveBowlResults(nextResults);
+          updateSavedData({ bowlResults: nextResults });
 
-        setConnectionState("connected");
-        setHistoryEvents((currentEvents) => {
-          const nextEvents = [
-            createDetectionHistoryEvent(bowlId, detection),
-            ...currentEvents,
-          ];
-
-          void saveHistoryEvents(nextEvents);
-          return nextEvents;
+          saveErrorMessage = "The bowl result was saved, but PawPlate could not save its history entry.";
+          const savedHistory = await saveHistoryEvents([event, ...savedDataRef.current.historyEvents]);
+          updateSavedData({ historyEvents: savedHistory });
         });
       } catch (error) {
         console.warn(`PawPlate scan failed for Bowl ${bowlId}`, error);
@@ -181,7 +214,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         if (isMounted.current) {
           setBowlErrors((currentErrors) => ({
             ...currentErrors,
-            [bowlId]: getDetectionErrorMessage(error),
+            [bowlId]: saveErrorMessage ?? getDetectionErrorMessage(error),
           }));
 
           if (error instanceof PawPlateApiError && error.kind === "network") {
@@ -196,57 +229,79 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    []
+    [enqueueStorage, updateSavedData]
   );
 
-  const clearBowlResults = useCallback(async () => {
-    await clearSavedBowlResults();
-    setBowlResults(emptyBowlResults);
-    setBowlErrors(emptyBowlErrors);
-  }, []);
+  const clearBowlResults = useCallback(
+    () => enqueueStorage(async () => {
+      await clearSavedBowlResults();
+      updateSavedData({ bowlResults: emptyBowlResults });
+      clearedBowlResults.current = true;
+      if (isMounted.current) {
+        setLatestPiDetection(null);
+        setBowlErrors(emptyBowlErrors);
+      }
+    }),
+    [enqueueStorage, updateSavedData]
+  );
 
-  const clearHistory = useCallback(async () => {
-    await clearHistoryEvents();
-    setHistoryEvents([]);
-  }, []);
+  const clearHistory = useCallback(
+    () => enqueueStorage(async () => {
+      await clearHistoryEvents();
+      updateSavedData({ historyEvents: [] });
+    }),
+    [enqueueStorage, updateSavedData]
+  );
 
-  const addSchedule = useCallback(async () => {
-    const nextBowlId = ((schedules.length % 3) + 1) as BowlId;
-    const nextSchedule: FeedingSchedule = {
-      id: `${Date.now()}`,
-      bowlId: nextBowlId,
-      time: "8:00 AM",
-      enabled: true,
-    };
-    const nextSchedules = [...schedules, nextSchedule];
+  const updateSchedules = useCallback(
+    (change: (schedules: FeedingSchedule[]) => FeedingSchedule[]) => enqueueStorage(async () => {
+      if (isMounted.current) setScheduleError(null);
+      const nextSchedules = change(savedDataRef.current.schedules);
+      try {
+        await saveSchedules(nextSchedules);
+        updateSavedData({ schedules: nextSchedules });
+      } catch (error) {
+        console.warn("Unable to save PawPlate schedules", error);
+        if (isMounted.current) setScheduleError("Could not save the schedule change. Please try again.");
+      }
+    }),
+    [enqueueStorage, updateSavedData]
+  );
 
-    setSchedules(nextSchedules);
-    await saveSchedules(nextSchedules);
-  }, [schedules]);
+  const addSchedule = useCallback(
+    () => updateSchedules((schedules) => {
+      const nextBowlId = ((schedules.length % 3) + 1) as BowlId;
+      let id = Date.now();
+      while (schedules.some((schedule) => schedule.id === String(id))) {
+        id++;
+      }
+      return [...schedules, {
+        id: String(id),
+        bowlId: nextBowlId,
+        time: "8:00 AM",
+        enabled: true,
+      }];
+    }),
+    [updateSchedules]
+  );
 
   const toggleSchedule = useCallback(
-    async (id: string) => {
-      const nextSchedules = schedules.map((schedule) =>
-        schedule.id === id
-          ? { ...schedule, enabled: !schedule.enabled }
-          : schedule
-      );
-
-      setSchedules(nextSchedules);
-      await saveSchedules(nextSchedules);
-    },
-    [schedules]
+    (id: string) => updateSchedules((schedules) => schedules.map((schedule) =>
+      schedule.id === id ? { ...schedule, enabled: !schedule.enabled } : schedule
+    )),
+    [updateSchedules]
   );
 
   const deleteSchedule = useCallback(
-    async (id: string) => {
-      const nextSchedules = schedules.filter((schedule) => schedule.id !== id);
-
-      setSchedules(nextSchedules);
-      await saveSchedules(nextSchedules);
-    },
-    [schedules]
+    (id: string) => updateSchedules((schedules) => schedules.filter((schedule) => schedule.id !== id)),
+    [updateSchedules]
   );
+
+  const { bowlResults: savedBowls, historyEvents, schedules } = savedData;
+  const bowlResults = useMemo(() => {
+    if (!latestPiDetection || savedBowls[latestPiDetection.bowlId]) return savedBowls;
+    return { ...savedBowls, [latestPiDetection.bowlId]: latestPiDetection };
+  }, [latestPiDetection, savedBowls]);
 
   const value = useMemo(
     () => ({
@@ -263,6 +318,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       historyEvents,
       clearHistory,
       schedules,
+      scheduleError,
       addSchedule,
       toggleSchedule,
       deleteSchedule,
@@ -279,6 +335,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       isStatusLoading,
       refreshStatus,
       scanBowl,
+      scheduleError,
       scanningBowlId,
       schedules,
       status,
