@@ -1,8 +1,8 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 
-import type { FoodDetectionResponse } from "./pawplateApi";
+import type { BowlId, FoodDetectionResponse } from "./pawplateApi";
 
-export type BowlId = 1 | 2 | 3;
+export type { BowlId } from "./pawplateApi";
 export type BowlResults = Record<BowlId, FoodDetectionResponse | null>;
 
 const BOWL_RESULTS_STORAGE_KEY = "pawplate:bowl-results:v1";

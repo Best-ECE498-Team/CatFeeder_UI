@@ -61,10 +61,9 @@ export async function loadHistoryEvents(): Promise<HistoryEvent[]> {
 }
 
 export async function saveHistoryEvents(events: HistoryEvent[]) {
-  await AsyncStorage.setItem(
-    HISTORY_STORAGE_KEY,
-    JSON.stringify(pruneOldEvents(events))
-  );
+  const savedEvents = pruneOldEvents(events);
+  await AsyncStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(savedEvents));
+  return savedEvents;
 }
 
 export async function clearHistoryEvents() {

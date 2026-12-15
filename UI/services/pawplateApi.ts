@@ -33,10 +33,12 @@ export type FoodAnalysis = {
   imageFilename?: string;
 };
 
+export type BowlId = 1 | 2 | 3;
+
 export type FoodDetectionResponse = {
   success: boolean;
   detectionId?: string;
-  bowlId: number;
+  bowlId: BowlId;
   capturedAt: string;
   completedAt?: string;
   totalRuntimeSeconds?: number;
@@ -89,18 +91,16 @@ type BackendFoodDetectionResponse = {
   analysis?: BackendFoodAnalysis;
 };
 
-type MaybeWrappedFoodDetectionResponse =
-  | BackendFoodDetectionResponse
-  | {
-      data?: BackendFoodDetectionResponse;
-    };
+type MaybeWrappedFoodDetectionResponse = BackendFoodDetectionResponse & {
+  data?: BackendFoodDetectionResponse;
+};
 
 export async function getPawPlateStatus(): Promise<PawPlateStatus> {
   return requestJson<PawPlateStatus>("/status");
 }
 
 export async function detectFood(bowlId = 1): Promise<FoodDetectionResponse> {
-  const response = await requestJson<BackendFoodDetectionResponse>(
+  const response = await requestJson<MaybeWrappedFoodDetectionResponse>(
     "/detect-food",
     {
       method: "POST",
@@ -112,12 +112,12 @@ export async function detectFood(bowlId = 1): Promise<FoodDetectionResponse> {
     FOOD_DETECTION_TIMEOUT_MS
   );
 
-  return parseFoodDetectionResponse(response);
+  return parseFoodDetectionResponse(response, bowlId);
 }
 
 export async function getLatestDetection(): Promise<FoodDetectionResponse | null> {
   try {
-    const response = await requestJson<BackendFoodDetectionResponse>(
+    const response = await requestJson<MaybeWrappedFoodDetectionResponse>(
       "/latest-detection"
     );
 
@@ -227,25 +227,38 @@ function extractDetail(body: unknown) {
 }
 
 function parseFoodDetectionResponse(
-  response: MaybeWrappedFoodDetectionResponse
+  response: MaybeWrappedFoodDetectionResponse,
+  requestedBowlId?: number
 ): FoodDetectionResponse {
-  console.log("Raw PawPlate detection payload", response);
-
   const detection = unwrapFoodDetectionResponse(response);
+  if (detection?.success === false || response?.success === false) {
+    throw new PawPlateApiError("PawPlate reported a failed scan.", "backend");
+  }
 
-  if (!detection.analysis?.food_class) {
+  const analysis = detection?.analysis;
+  if (typeof analysis?.food_class !== "string" || !analysis.food_class.trim()) {
     throw new PawPlateApiError(
       "Detection response is missing analysis data.",
       "invalid-json"
     );
   }
 
-  const foodClass = normalizeFoodClass(detection.analysis.food_class);
+  // Older latest-detection responses without a bowl ID refer to Bowl 1.
+  const bowlId = detection.bowl_id ?? response.bowl_id ?? requestedBowlId ?? 1;
+  if (
+    (bowlId !== 1 && bowlId !== 2 && bowlId !== 3) ||
+    (requestedBowlId !== undefined && bowlId !== requestedBowlId) ||
+    (response.bowl_id != null && response.bowl_id !== bowlId)
+  ) {
+    throw new PawPlateApiError("Detection response identifies the wrong bowl.", "invalid-json");
+  }
+
+  const foodClass = normalizeFoodClass(analysis.food_class);
 
   return {
-    success: Boolean(detection.success),
+    success: true,
     detectionId: detection.detection_id,
-    bowlId: detection.bowl_id ?? 1,
+    bowlId,
     capturedAt: detection.captured_at ?? "",
     completedAt: detection.completed_at,
     totalRuntimeSeconds: detection.total_runtime_seconds,
@@ -253,18 +266,17 @@ function parseFoodDetectionResponse(
     processedImageFilename: detection.processed_image_filename,
     analysis: {
       foodClass,
-      confidence: detection.analysis.confidence ?? "unknown",
+      confidence: typeof analysis.confidence === "string" ? analysis.confidence : "unknown",
       uncertain:
-        Boolean(detection.analysis.uncertain) ||
+        Boolean(analysis.uncertain) ||
         foodClass === "unclear" ||
         foodClass === "unsupported",
-      notes: detection.analysis.notes ?? "",
-      displayName:
-        detection.analysis.display_name || getFoodClassDisplayName(foodClass),
-      foodPresent: Boolean(detection.analysis.food_present),
-      runtimeSeconds: detection.analysis.runtime_seconds,
-      modelUsed: detection.analysis.model_used,
-      imageFilename: detection.analysis.image_filename,
+      notes: analysis.notes ?? "",
+      displayName: analysis.display_name || getFoodClassDisplayName(foodClass),
+      foodPresent: Boolean(analysis.food_present),
+      runtimeSeconds: analysis.runtime_seconds,
+      modelUsed: analysis.model_used,
+      imageFilename: analysis.image_filename,
     },
   };
 }
@@ -272,16 +284,13 @@ function parseFoodDetectionResponse(
 function unwrapFoodDetectionResponse(
   response: MaybeWrappedFoodDetectionResponse
 ): BackendFoodDetectionResponse {
-  const maybeData =
-    response && typeof response === "object" && "data" in response
-      ? response.data
-      : undefined;
+  const maybeData = response?.data;
 
   if (hasFoodDetectionData(maybeData)) {
     return maybeData;
   }
 
-  return response as BackendFoodDetectionResponse;
+  return response;
 }
 
 function hasFoodDetectionData(
