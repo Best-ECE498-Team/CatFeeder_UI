@@ -3,6 +3,20 @@ import { PI_API_BASE_URL } from "../constants/api";
 const DEFAULT_TIMEOUT_MS = 15000;
 const FOOD_DETECTION_TIMEOUT_MS = 90000;
 
+export type TemperatureReading =
+  | { state: "fresh" | "stale"; celsius: number }
+  | { state: "unavailable"; celsius: null };
+
+type HardwareStatus = {
+  board_link: "online" | "unknown" | "unreachable";
+  sample_age_ms: number | null;
+  temperatures: {
+    heater_ntc: TemperatureReading;
+    cooler_1_ntc: TemperatureReading;
+    cooler_2_ntc: TemperatureReading;
+  };
+};
+
 export type PawPlateStatus = {
   device: string;
   connected: boolean;
@@ -11,6 +25,7 @@ export type PawPlateStatus = {
   food_detected: boolean;
   food_level: string;
   timestamp: string;
+  hardware?: HardwareStatus;
 };
 
 export type FoodClass =
@@ -96,7 +111,49 @@ type MaybeWrappedFoodDetectionResponse = BackendFoodDetectionResponse & {
 };
 
 export async function getPawPlateStatus(): Promise<PawPlateStatus> {
-  return requestJson<PawPlateStatus>("/status");
+  const { hardware, ...status } = await requestJson<
+    Omit<PawPlateStatus, "hardware"> & { hardware?: unknown }
+  >("/status");
+  const validatedHardware = parseHardwareStatus(hardware);
+  return validatedHardware ? { ...status, hardware: validatedHardware } : status;
+}
+
+function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
+  if (!isRecord(value)) return;
+
+  const { board_link, sample_age_ms, temperatures } = value;
+  if (
+    (board_link !== "online" && board_link !== "unknown" && board_link !== "unreachable") ||
+    (sample_age_ms !== null &&
+      (typeof sample_age_ms !== "number" || !Number.isSafeInteger(sample_age_ms) || sample_age_ms < 0)) ||
+    !isRecord(temperatures)
+  ) return;
+
+  return {
+    board_link,
+    sample_age_ms,
+    temperatures: {
+      heater_ntc: parseTemperature(temperatures.heater_ntc, sample_age_ms),
+      cooler_1_ntc: parseTemperature(temperatures.cooler_1_ntc, sample_age_ms),
+      cooler_2_ntc: parseTemperature(temperatures.cooler_2_ntc, sample_age_ms),
+    },
+  };
+}
+
+function parseTemperature(value: unknown, sampleAge: number | null): TemperatureReading {
+  if (sampleAge !== null && isRecord(value)) {
+    const { state, celsius } = value;
+    if ((state === "fresh" || state === "stale") &&
+        typeof celsius === "number" && Number.isInteger(celsius) &&
+        celsius >= -32768 && celsius <= 32767) {
+      return { state, celsius };
+    }
+  }
+  return { state: "unavailable", celsius: null };
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 
 export async function detectFood(bowlId = 1): Promise<FoodDetectionResponse> {

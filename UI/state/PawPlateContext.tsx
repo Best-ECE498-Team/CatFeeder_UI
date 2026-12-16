@@ -59,10 +59,11 @@ type PawPlateContextValue = {
   scanBowl: (bowlId: BowlId) => Promise<void>;
   clearBowlResults: () => Promise<void>;
   status: PawPlateStatus | null;
+  statusTiming: { startedAt: number; receivedAt: number } | null;
   statusError: string | null;
   connectionState: ConnectionState;
   isStatusLoading: boolean;
-  refreshStatus: () => Promise<void>;
+  refreshStatus: (mode?: "poll") => Promise<void>;
   historyEvents: HistoryEvent[];
   clearHistory: () => Promise<void>;
   schedules: FeedingSchedule[];
@@ -91,13 +92,18 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
   const [latestPiDetection, setLatestPiDetection] = useState<FoodDetectionResponse | null>(null);
   const [bowlErrors, setBowlErrors] = useState<BowlErrors>(emptyBowlErrors);
   const [scanningBowlId, setScanningBowlId] = useState<BowlId | null>(null);
-  const [status, setStatus] = useState<PawPlateStatus | null>(null);
+  const [statusSnapshot, setStatusSnapshot] = useState<{
+    value: PawPlateStatus;
+    startedAt: number;
+    receivedAt: number;
+  } | null>(null);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [connectionState, setConnectionState] =
     useState<ConnectionState>("unknown");
   const [isStatusLoading, setIsStatusLoading] = useState(false);
   const [scheduleError, setScheduleError] = useState<string | null>(null);
   const isMounted = useRef(true);
+  const statusInFlight = useRef(false);
   const scanInFlight = useRef(false);
   const savedDataRef = useRef(emptySavedData);
   const storageQueue = useRef(Promise.resolve());
@@ -145,16 +151,22 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
     };
   }, [enqueueStorage, updateSavedData]);
 
-  const refreshStatus = useCallback(async () => {
-    setIsStatusLoading(true);
-    setStatusError(null);
-    setConnectionState("connecting");
+  const refreshStatus = useCallback(async (mode?: "poll") => {
+    if (mode !== "poll") {
+      setIsStatusLoading(true);
+      setConnectionState("connecting");
+    }
+    if (statusInFlight.current) return;
+
+    statusInFlight.current = true;
+    const startedAt = Date.now();
 
     try {
       const nextStatus = await getPawPlateStatus();
 
       if (isMounted.current) {
-        setStatus(nextStatus);
+        setStatusSnapshot({ value: nextStatus, startedAt, receivedAt: Date.now() });
+        setStatusError(null);
         setConnectionState(nextStatus.connected ? "connected" : "disconnected");
       }
     } catch (error) {
@@ -165,6 +177,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         setConnectionState("disconnected");
       }
     } finally {
+      statusInFlight.current = false;
       if (isMounted.current) {
         setIsStatusLoading(false);
       }
@@ -310,7 +323,8 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       scanningBowlId,
       scanBowl,
       clearBowlResults,
-      status,
+      status: statusSnapshot?.value ?? null,
+      statusTiming: statusSnapshot,
       statusError,
       connectionState,
       isStatusLoading,
@@ -338,8 +352,8 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       scheduleError,
       scanningBowlId,
       schedules,
-      status,
       statusError,
+      statusSnapshot,
       toggleSchedule,
     ]
   );

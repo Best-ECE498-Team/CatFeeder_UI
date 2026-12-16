@@ -3,21 +3,36 @@
 let currentRender;
 
 export function mountProvider(Provider) {
-  const render = { slots: [], effects: [], index: 0 };
+  const app = mount(() => Provider({ children: null }));
+  return { read: () => app.read().props.value };
+}
+
+export function mountScreen(Screen, getContext) {
+  return mount(Screen, getContext);
+}
+
+function mount(Component, getContext) {
+  const render = { slots: [], effects: [], index: 0, getContext };
+  let blur;
 
   function read() {
     render.index = 0;
+    const previousRender = currentRender;
     currentRender = render;
     try {
-      return Provider({ children: null }).props.value;
+      return Component();
     } finally {
-      currentRender = undefined;
+      currentRender = previousRender;
     }
   }
 
   read();
   for (const effect of render.effects) effect();
-  return { read };
+  return {
+    read,
+    focus() { blur = render.focusEffect?.(); },
+    blur() { blur?.(); },
+  };
 }
 
 function useSlot(initialValue) {
@@ -48,7 +63,23 @@ export function useEffect(effect) {
 export const useMemo = (create) => create();
 export const useCallback = (callback) => callback;
 export const createContext = () => ({ Provider: "PawPlateContextProvider" });
-export const useContext = () => { throw new Error("Render PawPlateProvider directly"); };
+export const useContext = () => currentRender.getContext?.();
+export function useFocusEffect(effect) {
+  currentRender.focusEffect = effect;
+}
+
+const appStateListeners = new Set();
+export const AppState = {
+  currentState: "active",
+  addEventListener(event, listener) {
+    appStateListeners.add(listener);
+    return { remove: () => appStateListeners.delete(listener) };
+  },
+  change(state) {
+    this.currentState = state;
+    for (const listener of appStateListeners) listener(state);
+  },
+};
 
 const values = new Map();
 export const storage = {
