@@ -1,30 +1,37 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { setImmediate } from "node:timers/promises";
 import { test } from "node:test";
 import ts from "typescript";
 
-import { mountProvider, storage } from "./providerHarness.mjs";
+import { AppState, mountProvider, mountScreen, storage } from "./providerHarness.mjs";
 
 const appRoot = new URL("../", import.meta.url).href;
 const harness = new URL("./providerHarness.mjs", import.meta.url).href;
+const nativeComponents = ["ActivityIndicator", "Pressable", "ScrollView", "Text", "View"];
+const mockModules = {
+  react: `export * from '${harness}';`,
+  "@react-native-async-storage/async-storage": `export { storage as default } from '${harness}';`,
+  "expo-router": `export { useFocusEffect } from '${harness}';`,
+  "react-native": `export { AppState } from '${harness}'; export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
+};
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.startsWith(appRoot) && /\.tsx?$/.test(context.parentURL)) {
-      if (specifier === "react") return { url: `${harness}?react`, shortCircuit: true };
-      if (specifier === "@react-native-async-storage/async-storage") {
-        return { url: `${harness}?storage`, shortCircuit: true };
+      if (Object.hasOwn(mockModules, specifier)) {
+        return { url: `pawplate-test:${specifier}`, shortCircuit: true };
       }
       if (specifier.startsWith(".") && !/\.tsx?$/.test(specifier)) {
-        return nextResolve(`${specifier}.ts`, context);
+        const extension = existsSync(new URL(`${specifier}.ts`, context.parentURL)) ? ".ts" : ".tsx";
+        return nextResolve(`${specifier}${extension}`, context);
       }
     }
     return nextResolve(specifier, context);
   },
   load(url, context, nextLoad) {
-    if (url === `${harness}?react` || url === `${harness}?storage`) {
-      return { format: "module", shortCircuit: true, source: `export * from '${harness}'; export { storage as default } from '${harness}';` };
+    if (url.startsWith("pawplate-test:")) {
+      return { format: "module", shortCircuit: true, source: mockModules[url.slice("pawplate-test:".length)] };
     }
     if (url.startsWith(appRoot) && /\.tsx?$/.test(url)) {
       const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
@@ -37,7 +44,8 @@ registerHooks({
 });
 
 const { PawPlateProvider } = await import("../state/PawPlateContext.tsx");
-const { detectFood } = await import("../services/pawplateApi.ts");
+const { default: HomeScreen } = await import("../app/(tabs)/index.tsx");
+const { detectFood, getPawPlateStatus } = await import("../services/pawplateApi.ts");
 const { loadSavedBowlResults, saveBowlResults } = await import("../services/bowlStorageService.ts");
 const { loadHistoryEvents } = await import("../services/historyStorageService.ts");
 const { loadSchedules, saveSchedules } = await import("../services/scheduleStorageService.ts");
@@ -58,9 +66,11 @@ function detection(fields = {}) {
   };
 }
 
-function mockPi(t, { latest, scan = detection() } = {}) {
+function mockPi(t, { latest, scan = detection(), status } = {}) {
   return t.mock.method(globalThis, "fetch", async (url, init) => {
     switch (new URL(url).pathname) {
+      case "/status":
+        return Response.json(await status());
       case "/latest-detection":
         return latest ? Response.json(await latest) : Response.json({}, { status: 404 });
       case "/detect-food":
@@ -90,6 +100,151 @@ function rejectWrites(t, key) {
 test.beforeEach((t) => {
   storage.reset();
   t.mock.method(console, "warn", () => {});
+});
+
+const legacyStatus = {
+  device: "PawPlate",
+  connected: true,
+  raspberry_pi_ip: "192.0.2.14",
+  bowl_id: 1,
+  food_detected: false,
+  food_level: "empty",
+  timestamp: "2026-12-15T12:00:00Z",
+};
+const freshHardware = {
+  board_link: "online",
+  sample_age_ms: 140,
+  temperatures: {
+    heater_ntc: { celsius: 31, state: "fresh" },
+    cooler_1_ntc: { celsius: null, state: "unavailable" },
+    cooler_2_ntc: { celsius: 0, state: "fresh" },
+  },
+};
+
+test("status preserves the legacy payload and rejects a malformed hardware envelope", async (t) => {
+  let response = legacyStatus;
+  mockPi(t, { status: () => response });
+  assert.deepEqual(await getPawPlateStatus(), legacyStatus);
+
+  response = { ...legacyStatus, hardware: { ...freshHardware, sample_age_ms: -1 } };
+  assert.deepEqual(await getPawPlateStatus(), legacyStatus);
+});
+
+test("status preserves valid NTC values and isolates malformed readings", async (t) => {
+  const hardware = {
+    ...freshHardware,
+    temperatures: { ...freshHardware.temperatures, cooler_1_ntc: { celsius: "6", state: "fresh" } },
+  };
+  mockPi(t, { status: () => ({ ...legacyStatus, hardware }) });
+  assert.deepEqual((await getPawPlateStatus()).hardware, freshHardware);
+});
+
+function screenText(node) {
+  if (Array.isArray(node)) return node.flatMap(screenText);
+  if (typeof node === "string") return [node];
+  if (!node?.props) return [];
+  return screenText(typeof node.type === "function" ? node.type(node.props) : node.props.children);
+}
+
+test("Home polls while active, ages cached temperatures, and keeps the Pi and board states distinct", async (t) => {
+  let now = 1000;
+  let calls = 0;
+  let interval;
+  let response = { ...legacyStatus, connected: false, hardware: freshHardware };
+  const pending = Promise.withResolvers();
+  t.mock.method(Date, "now", () => now);
+  t.mock.method(globalThis, "setInterval", (callback, delay) => {
+    assert.equal(delay, 2000);
+    interval = callback;
+    return 1;
+  });
+  t.mock.method(globalThis, "clearInterval", () => { interval = undefined; });
+  mockPi(t, { status: () => {
+    calls++;
+    if (calls === 2) return pending.promise;
+    if (response instanceof Error) throw response;
+    return response;
+  }});
+
+  const app = await startApp();
+  const home = mountScreen(HomeScreen, app.read);
+  t.after(() => { home.blur(); AppState.change("active"); });
+  assert.equal(calls, 0);
+  home.focus();
+  await setImmediate();
+  let labels = screenText(home.read());
+  assert(labels.includes("31 °C (fresh)"));
+  assert(labels.includes("0 °C (fresh)"));
+  assert(labels.includes("Reachable"));
+  assert(labels.includes("Online"));
+
+  now += 6000;
+  interval();
+  interval();
+  await app.read().refreshStatus();
+  assert.equal(calls, 2);
+  assert.equal(app.read().isStatusLoading, true);
+  assert(screenText(home.read()).includes("31 °C (stale)"));
+
+  pending.resolve({ ...legacyStatus, hardware: { ...freshHardware, board_link: "unreachable" } });
+  await setImmediate();
+  assert.equal(app.read().isStatusLoading, false);
+  labels = screenText(home.read());
+  assert(labels.includes("Reachable"));
+  assert(labels.includes("Unreachable"));
+  assert(labels.includes("31 °C (stale)"));
+
+  AppState.change("background");
+  assert.equal(interval, undefined);
+  response = new Error("Pi not reachable");
+  now += 3000;
+  AppState.change("active");
+  await setImmediate();
+  assert.equal(calls, 3);
+  labels = screenText(home.read());
+  assert(labels.includes("Unreachable"));
+  assert(labels.includes("Unknown (Pi unreachable)"));
+  assert(labels.includes("31 °C (stale)"));
+
+  response = { ...legacyStatus, hardware: freshHardware };
+  now += 2000;
+  interval();
+  await setImmediate();
+  assert.equal(calls, 4);
+  assert(screenText(home.read()).includes("31 °C (fresh)"));
+
+  home.blur();
+  assert.equal(interval, undefined);
+  AppState.change("background");
+  AppState.change("active");
+  assert.equal(calls, 4);
+});
+
+test("Home keeps legacy sensors unavailable and treats a slow status response as stale", async (t) => {
+  let now = 1000;
+  let response = legacyStatus;
+  t.mock.method(Date, "now", () => now);
+  mockPi(t, { status: () => response });
+  const app = await startApp();
+  const home = mountScreen(HomeScreen, app.read);
+  await app.read().refreshStatus();
+  const legacyLabels = screenText(home.read());
+  for (const channel of ["Heater", "Cooler 1", "Cooler 2"]) {
+    const labelIndex = legacyLabels.indexOf(`${channel} NTC temperature`);
+    assert(labelIndex >= 0);
+    assert.equal(legacyLabels[labelIndex + 1], "Not available");
+  }
+
+  const delayed = Promise.withResolvers();
+  response = delayed.promise;
+  const check = app.read().refreshStatus();
+  now += 6000;
+  delayed.resolve({ ...legacyStatus, hardware: freshHardware });
+  await check;
+  const delayedLabels = screenText(home.read());
+  assert(delayedLabels.includes("Reachable"));
+  assert(delayedLabels.includes("31 °C (stale)"));
+  assert(!delayedLabels.includes("31 °C (fresh)"));
 });
 
 test("rejects a failed scan even when the Pi responds with HTTP 200", async (t) => {

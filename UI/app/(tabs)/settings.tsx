@@ -53,7 +53,7 @@ export default function SettingsScreen() {
               pressed ? styles.buttonPressed : null,
               isStatusLoading ? styles.buttonDisabled : null,
             ]}
-            onPress={refreshStatus}
+            onPress={() => void refreshStatus()}
             disabled={isStatusLoading}
           >
             <Text style={styles.primaryButtonText}>

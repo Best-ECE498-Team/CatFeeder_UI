@@ -1,18 +1,26 @@
-import { useEffect } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
+import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { ConnectionStatus } from "../../components/ConnectionStatus";
 import { PI_API_BASE_URL } from "../../constants/api";
-import { placeholderFeederStatus } from "../../data/placeholderFeederStatus";
 import { usePawPlate } from "../../state/PawPlateContext";
 import {
   getConfidenceDisplayName,
   getFoodClassDisplayName,
   type FoodDetectionResponse,
+  type TemperatureReading,
 } from "../../services/pawplateApi";
 import type { BowlId } from "../../services/bowlStorageService";
 
 const BOWL_IDS: BowlId[] = [1, 2, 3];
+const STATUS_INTERVAL_MS = 2000;
+const TEMPERATURE_FRESHNESS_MS = 5000;
+const BOARD_LINK_LABELS = {
+  online: "Online",
+  unreachable: "Unreachable",
+  unknown: "Unknown",
+};
 
 export default function HomeScreen() {
   const {
@@ -22,11 +30,43 @@ export default function HomeScreen() {
     refreshStatus,
     status,
     statusError,
+    statusTiming,
   } = usePawPlate();
+  const [now, setNow] = useState(Date.now());
 
-  useEffect(() => {
-    void refreshStatus();
-  }, [refreshStatus]);
+  useFocusEffect(useCallback(() => {
+    let interval: ReturnType<typeof setInterval> | undefined;
+    const poll = () => {
+      setNow(Date.now());
+      void refreshStatus("poll");
+    };
+    const updatePolling = (state: typeof AppState.currentState) => {
+      clearInterval(interval);
+      if (state === "active") {
+        poll();
+        interval = setInterval(poll, STATUS_INTERVAL_MS);
+      }
+    };
+    const subscription = AppState.addEventListener("change", updatePolling);
+    updatePolling(AppState.currentState);
+    return () => {
+      subscription.remove();
+      clearInterval(interval);
+    };
+  }, [refreshStatus]));
+
+  const hardware = status?.hardware;
+  const elapsed = statusTiming
+    ? Math.max(0, now - statusTiming.startedAt, statusTiming.receivedAt - statusTiming.startedAt)
+    : 0;
+  const piLink = statusError ? "Unreachable" : status ? "Reachable" : "Unknown";
+  let boardLink = "Unknown";
+  if (statusError) boardLink = "Unknown (Pi unreachable)";
+  else if (hardware && elapsed <= TEMPERATURE_FRESHNESS_MS) {
+    boardLink = BOARD_LINK_LABELS[hardware.board_link];
+  }
+  const temperaturesAreStale = Boolean(statusError) || hardware?.board_link !== "online" ||
+    (hardware?.sample_age_ms ?? 0) + elapsed > TEMPERATURE_FRESHNESS_MS;
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
@@ -67,7 +107,7 @@ export default function HomeScreen() {
             pressed ? styles.buttonPressed : null,
             isStatusLoading ? styles.buttonDisabled : null,
           ]}
-          onPress={refreshStatus}
+          onPress={() => void refreshStatus()}
           disabled={isStatusLoading}
         >
           <Text style={styles.primaryButtonText}>
@@ -89,33 +129,27 @@ export default function HomeScreen() {
 
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Feeder Hardware</Text>
-        <Text style={styles.noticeText}>
-          Hardware monitoring will become available after STM32 control-board
-          integration.
-        </Text>
         <View style={styles.hardwareGrid}>
+          <HardwareRow label="Raspberry Pi status" value={piLink} />
+          <HardwareRow label="STM32 board link" value={boardLink} />
           <HardwareRow
-            label="Heating temperature"
-            value={formatUnavailable(placeholderFeederStatus.heatingTemperature)}
+            label="Heater NTC temperature"
+            value={formatTemperature(hardware?.temperatures.heater_ntc, temperaturesAreStale)}
           />
           <HardwareRow
-            label="Cooling Bowl 1 temperature"
-            value={formatUnavailable(
-              placeholderFeederStatus.coolingBowl1Temperature
-            )}
+            label="Cooler 1 NTC temperature"
+            value={formatTemperature(hardware?.temperatures.cooler_1_ntc, temperaturesAreStale)}
           />
           <HardwareRow
-            label="Cooling Bowl 2 temperature"
-            value={formatUnavailable(
-              placeholderFeederStatus.coolingBowl2Temperature
-            )}
+            label="Cooler 2 NTC temperature"
+            value={formatTemperature(hardware?.temperatures.cooler_2_ntc, temperaturesAreStale)}
           />
-          <HardwareRow label="Tray position" value="MCU not connected" />
+          <HardwareRow label="Tray position" value="Not available" />
           <HardwareRow label="Battery level" value="Not available" />
           <HardwareRow label="Heater state" value="Awaiting integration" />
           <HardwareRow label="Cooler state" value="Awaiting integration" />
-          <HardwareRow label="Door position" value="MCU not connected" />
-          <HardwareRow label="Bowl-lift state" value="MCU not connected" />
+          <HardwareRow label="Door position" value="Not available" />
+          <HardwareRow label="Bowl-lift state" value="Not available" />
         </View>
       </View>
     </ScrollView>
@@ -169,8 +203,10 @@ function HardwareRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-function formatUnavailable(value: unknown) {
-  return value === null || value === undefined ? "Not available" : String(value);
+function formatTemperature(reading: TemperatureReading | undefined, stale: boolean) {
+  if (!reading || reading.state === "unavailable") return "Not available";
+  const state = stale ? "stale" : reading.state;
+  return `${reading.celsius} °C (${state})`;
 }
 
 function formatTimestamp(timestamp: string) {
@@ -298,14 +334,6 @@ const styles = StyleSheet.create({
     fontSize: 20,
     fontWeight: "800",
     color: "#2f7f79",
-  },
-  noticeText: {
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: "#fef3c7",
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#92400e",
   },
   hardwareGrid: {
     gap: 10,
