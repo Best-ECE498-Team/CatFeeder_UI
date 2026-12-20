@@ -2,9 +2,10 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
+import { colors, design, FeederIcon, formatTime, ScreenHeading } from "../../components/feederDesign";
 import { usePawPlate } from "../../state/PawPlateContext";
-import type { HistoryEvent } from "../../services/historyStorageService";
-import { getSimulatorSchedules } from "../../services/pawplateApi";
+import { FEED_OUTCOME_LABELS, type HistoryEvent } from "../../services/historyStorageService";
+import { getSimulatorSchedules, isSimulatorStatus } from "../../services/pawplateApi";
 
 export default function HistoryScreen() {
   const { historyEvents, clearHistory, status, refreshStatus } = usePawPlate();
@@ -21,7 +22,8 @@ export default function HistoryScreen() {
         setScheduledHistory(runs.map((run) => ({
           id: `schedule-${run.schedule_id}-${run.day}`, bowlId: run.bowl_id, eventType: "scheduled_feeding",
           detectedContent: run.status[0].toUpperCase() + run.status.slice(1),
-          timestamp: run.timestamp, details: run.detail, status: run.status === "completed" ? "success" : "warning",
+          timestamp: run.timestamp, details: run.detail, feedOutcome: run.status,
+          status: run.status === "completed" ? "success" : "warning",
         })));
         setHistoryError("");
       }, () => {
@@ -45,160 +47,78 @@ export default function HistoryScreen() {
     );
   };
 
-  return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.header}>
-        <Text style={styles.text}>Feeder activity from this app.</Text>
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.clearButton,
-            pressed ? styles.buttonPressed : null,
-            historyEvents.length === 0 ? styles.buttonDisabled : null,
-          ]}
-          onPress={confirmClearHistory}
-          disabled={historyEvents.length === 0}
-        >
-          <Text style={styles.clearButtonText}>Clear local</Text>
-        </Pressable>
-      </View>
+  const today = new Date();
+  const yesterday = new Date(today);
+  yesterday.setDate(today.getDate() - 1);
+  const groups = new Map<string, HistoryEvent[]>();
+  for (const event of events) {
+    const date = new Date(event.timestamp);
+    const key = date.toDateString();
+    const label = key === today.toDateString() ? "Today" : key === yesterday.toDateString() ? "Yesterday" :
+      Number.isNaN(date.getTime()) ? "Unknown date" : date.toLocaleDateString(undefined, { dateStyle: "medium" });
+    const rows = groups.get(label) ?? [];
+    rows.push(event);
+    groups.set(label, rows);
+  }
 
-      {simulator && historyError ? <Text accessibilityRole="alert" style={styles.caption}>{historyError}</Text> : null}
-      {events.length === 0 ? (
-        <Text style={styles.emptyText}>No feeder activity yet.</Text>
-      ) : (
-        events.map((event) => (
-          <HistoryCard key={event.id} event={event} />
-        ))
-      )}
+  return (
+    <ScrollView style={design.page} contentContainerStyle={design.container}>
+      <ScreenHeading title="History" simulator={isSimulatorStatus(status)} />
+      {simulator && historyError ? <Text accessibilityRole="alert" style={design.error}>{historyError}</Text> : null}
+      {!groups.size ? <Text style={design.muted}>No feeder activity yet.</Text> : null}
+      {[...groups].map(([label, rows]) => (
+        <View key={label}>
+          <Text accessibilityRole="header" style={[design.sectionTitle, styles.date]}>{label}</Text>
+          <View style={[design.card, styles.group]}>
+            {rows.map((event, index) => <HistoryCard key={event.id} event={event} last={index === rows.length - 1} />)}
+          </View>
+        </View>
+      ))}
+      {historyEvents.length > 0 ? <Pressable accessibilityRole="button" style={styles.clear} onPress={confirmClearHistory}>
+        <Text style={design.error}>Clear local history</Text>
+      </Pressable> : null}
     </ScrollView>
   );
 }
 
-function HistoryCard({ event }: { event: HistoryEvent }) {
+function HistoryCard({ event, last }: { event: HistoryEvent; last: boolean }) {
+  const feed = event.eventType === "simulated_feeding" || event.eventType === "scheduled_feeding";
+  const warning = event.status === "warning";
+  const eventTitle = feed ? event.feedOutcome ? FEED_OUTCOME_LABELS[event.feedOutcome] :
+    warning ? "Feeding needs attention" : FEED_OUTCOME_LABELS.completed :
+    warning ? "Scan needs attention" : "Bowl scanned";
+  const details = event.details || (event.eventType === "simulated_feeding" ? event.detectedContent : "");
   return (
-    <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.icon}>{event.status === "warning" ? "!" : "OK"}</Text>
-        <View style={styles.cardBody}>
-          <Text style={styles.cardTitle}>
-            Bowl {event.bowlId} {event.eventType === "scheduled_feeding" ? "scheduled simulated feed" :
-              event.eventType === "simulated_feeding" ? "simulated feed" :
-                event.eventType === "simulated_detection" ? "simulated scan" : "scan"}
-          </Text>
-          <Text style={styles.cardValue}>{event.detectedContent}</Text>
-          {event.confidence ? (
-            <Text style={styles.caption}>{event.confidence}</Text>
-          ) : null}
-          {event.details ? <Text style={styles.caption}>{event.details}</Text> : null}
-          <Text style={styles.timestamp}>{formatTimestamp(event.timestamp)}</Text>
+    <View style={[styles.row, !last && design.divider]}>
+      <View style={[design.iconTile, warning && styles.warning]}>
+        {warning ? <Text style={styles.warningIcon}>!</Text> : <FeederIcon name={feed ? "history-feed" : "history-scan"} size={22} />}
+      </View>
+      <View style={styles.body}>
+        <View style={styles.eventHeader}>
+          <Text style={[design.value, styles.eventTitle]}>{eventTitle}</Text>
+          <Text style={styles.time}>{formatTime(event.timestamp)}</Text>
         </View>
+        <Text style={styles.eventSummary}>
+          Bowl {event.bowlId} · {event.eventType === "scheduled_feeding" ? "Scheduled" : feed ? "Manual" : event.detectedContent}
+        </Text>
+        {event.confidence ? <Text style={design.muted}>{event.confidence}</Text> : null}
+        {details ? <Text style={styles.eventDetail}>{details}</Text> : null}
       </View>
     </View>
   );
 }
 
-function formatTimestamp(timestamp: string) {
-  const date = new Date(timestamp);
-
-  if (Number.isNaN(date.getTime())) {
-    return timestamp;
-  }
-
-  return date.toLocaleString();
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: 24,
-    backgroundColor: "#ffffff",
-    gap: 16,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    gap: 12,
-  },
-  text: {
-    flex: 1,
-    fontSize: 16,
-    lineHeight: 24,
-    color: "#4b5563",
-  },
-  clearButton: {
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#fecaca",
-    backgroundColor: "#ffffff",
-  },
-  clearButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#b91c1c",
-  },
-  buttonPressed: {
-    opacity: 0.75,
-  },
-  buttonDisabled: {
-    opacity: 0.5,
-  },
-  emptyText: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#f9fafb",
-    fontSize: 15,
-    color: "#6b7280",
-  },
-  card: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#f9fafb",
-  },
-  cardHeader: {
-    flexDirection: "row",
-    gap: 12,
-  },
-  icon: {
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: "#ecfdf5",
-    textAlign: "center",
-    textAlignVertical: "center",
-    fontSize: 11,
-    fontWeight: "800",
-    color: "#2f7f79",
-  },
-  cardBody: {
-    flex: 1,
-    gap: 4,
-  },
-  cardTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  cardValue: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#2f7f79",
-  },
-  caption: {
-    fontSize: 14,
-    lineHeight: 20,
-    color: "#4b5563",
-  },
-  timestamp: {
-    marginTop: 4,
-    fontSize: 13,
-    color: "#6b7280",
-  },
+  date: { marginTop: 20, marginBottom: 15 },
+  group: { paddingHorizontal: 15, marginBottom: 7 },
+  row: { flexDirection: "row", alignItems: "flex-start", minHeight: 75, paddingVertical: 16, gap: 11 },
+  body: { flex: 1, minWidth: 0, gap: 4 },
+  eventHeader: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 4 },
+  eventTitle: { flexGrow: 1, flexShrink: 1 },
+  eventSummary: { color: colors.muted, fontSize: 14 },
+  eventDetail: { color: colors.ink, fontSize: 13 },
+  warning: { backgroundColor: colors.peach },
+  warningIcon: { color: colors.amber, fontSize: 18, fontWeight: "800" },
+  time: { color: colors.muted, fontSize: 12 },
+  clear: { minHeight: 44, justifyContent: "center", alignSelf: "flex-start", paddingHorizontal: 8, marginTop: 15 },
 });

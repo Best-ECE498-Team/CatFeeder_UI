@@ -9,10 +9,12 @@ import {
   View,
 } from "react-native";
 
+import { colors, design, FeederIcon, foodLabel, formatTime, ScreenHeading } from "../../components/feederDesign";
 import type { BowlId } from "../../services/bowlStorageService";
+import { FEED_OUTCOME_LABELS } from "../../services/historyStorageService";
 import {
   getConfidenceDisplayName,
-  getFoodClassDisplayName,
+  isSimulatorStatus,
   type FoodDetectionResponse,
 } from "../../services/pawplateApi";
 import { usePawPlate } from "../../state/PawPlateContext";
@@ -28,7 +30,7 @@ export default function BowlsScreen() {
   const simulator = status?.manual_feeding === "simulator";
   const integratedDetection = status?.food_detection === "simulator";
   const scanBusy = scanningBowlId !== null || isScanningAll || isFeeding;
-  const feedDisabled = scanBusy || manualFeed?.pending || connectionState !== "connected";
+  const feedBusy = scanBusy || manualFeed?.pending || connectionState !== "connected";
   const [refreshMessage, setRefreshMessage] = useState("");
 
   useFocusEffect(useCallback(() => { void refreshStatus("poll"); }, [refreshStatus]));
@@ -37,60 +39,76 @@ export default function BowlsScreen() {
   }, [integratedDetection, refreshSimulatorDetections]));
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.text}>
-        {integratedDetection ? "Scan or feed from the simulated bowls." : simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}
-      </Text>
+    <ScrollView style={design.page} contentContainerStyle={styles.container}>
+      <ScreenHeading title="Bowls" simulator={isSimulatorStatus(status)} />
+      <View style={styles.stack}>
+        {!integratedDetection ? <Text style={styles.text}>
+          {simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}
+        </Text> : null}
 
-      {integratedDetection ? (
-        <View style={styles.card}>
-          <Pressable accessibilityRole="button" style={[styles.scanButton, scanBusy && styles.buttonDisabled]}
-            disabled={scanBusy} onPress={() => { setRefreshMessage(""); void scanAllSimulatorBowls(); }}>
-            <Text accessibilityLiveRegion="polite" style={styles.scanButtonText}>
-              {isScanningAll ? "Scanning all bowls…" : "Scan all bowls"}
-            </Text>
-          </Pressable>
-          <Pressable accessibilityRole="button" style={styles.retryButton} onPress={async () => {
-            setRefreshMessage(await refreshSimulatorDetections() ? "Saved bowl results refreshed." : "Could not refresh saved bowl results.");
-          }}>
-            <Text style={styles.retryButtonText}>Refresh saved results</Text>
-          </Pressable>
-          {refreshMessage ? <Text accessibilityLiveRegion="polite" style={styles.mutedText}>{refreshMessage}</Text> : null}
-        </View>
-      ) : null}
+        {integratedDetection ? (
+          <>
+            <View style={styles.bowlActions}>
+              <Pressable accessibilityRole="button" style={[styles.scanButton, styles.wideAction, scanBusy && styles.buttonDisabled]}
+                disabled={scanBusy} onPress={() => { setRefreshMessage(""); void scanAllSimulatorBowls(); }}>
+                <Text accessibilityLiveRegion="polite" style={[styles.scanButtonText, scanBusy && design.disabledText]}>
+                  {isScanningAll ? "Scanning all bowls…" : "Scan all bowls"}
+                </Text>
+              </Pressable>
+              <Pressable accessibilityRole="button" style={[styles.retryButton, styles.wideAction]} onPress={async () => {
+                setRefreshMessage(await refreshSimulatorDetections() ? "Saved bowl results refreshed." : "Could not refresh saved bowl results.");
+              }}>
+                <Text style={styles.retryButtonText}>Refresh results</Text>
+              </Pressable>
+            </View>
+            {refreshMessage ? <Text accessibilityLiveRegion="polite" style={styles.mutedText}>{refreshMessage}</Text> : null}
+          </>
+        ) : null}
 
-      {manualFeed ? (
-        <View style={styles.card}>
-          <Text accessibilityLiveRegion="polite" style={styles.text}>
-            Bowl {manualFeed.bowlId} · {manualFeed.message}
-          </Text>
-          {manualFeed.pending && !isFeeding ? (
-            <Pressable accessibilityRole="button" onPress={() => void runManualFeed()} style={styles.retryButton}>
-              <Text style={styles.retryButtonText}>Check feed result</Text>
+        {BOWL_IDS.map((bowlId) => {
+          const detection = bowlResults[bowlId];
+          const empty = detection?.analysis.foodClass === "empty_bowl" && !detection.analysis.uncertain;
+          const feedDisabled = Boolean(feedBusy || empty);
+          const bowlFeed = manualFeed?.bowlId === bowlId ? manualFeed : null;
+          const feedTitle = bowlFeed ? (
+            bowlFeed.phase === "feeding" ? "Feeding in progress…" :
+              bowlFeed.phase === "checking" ? "Checking feed result…" :
+                bowlFeed.phase === "pending" ? "Feed result pending" : FEED_OUTCOME_LABELS[bowlFeed.phase]
+          ) : "";
+          const feedStatus = bowlFeed ? (
+            <View style={[styles.feedStatus, ["failed", "skipped", "unconfirmed"].includes(bowlFeed.phase) && styles.warm]}>
+              <Text accessibilityLiveRegion="polite" style={design.value}>{feedTitle}</Text>
+              {bowlFeed.message ? <Text style={styles.text}>{bowlFeed.message}</Text> : null}
+              {bowlFeed.pending && !isFeeding ? (
+                <Pressable accessibilityRole="button" disabled={scanBusy} onPress={() => void runManualFeed()}
+                  style={[styles.retryButton, scanBusy && styles.buttonDisabled]}>
+                  <Text style={[styles.retryButtonText, scanBusy && design.disabledText]}>Check feed result</Text>
+                </Pressable>
+              ) : null}
+            </View>
+          ) : null;
+          const feed = simulator ? (
+            <Pressable accessibilityRole="button" accessibilityLabel={`Simulate feeding from Bowl ${bowlId}${empty ? ", last scan was empty. Rescan after refilling." : ""}`}
+              accessibilityState={{ disabled: Boolean(feedDisabled) }} disabled={feedDisabled}
+              onPress={() => void runManualFeed(bowlId)} style={[styles.scanButton, styles.action, feedDisabled && styles.buttonDisabled]}>
+              <Text style={[styles.scanButtonText, feedDisabled && design.disabledText]}>
+                {isFeeding && bowlFeed?.phase === "feeding" ? "Feeding…" : "Feed"}
+              </Text>
             </Pressable>
-          ) : null}
-        </View>
-      ) : null}
-
-      {BOWL_IDS.map((bowlId) => {
-        const feed = simulator ? (
-          <Pressable accessibilityRole="button" accessibilityLabel={`Simulate feeding from Bowl ${bowlId}`}
-            accessibilityState={{ disabled: Boolean(feedDisabled) }} disabled={feedDisabled}
-            onPress={() => void runManualFeed(bowlId)} style={[styles.scanButton, feedDisabled && styles.buttonDisabled]}>
-            <Text style={styles.scanButtonText}>{`Feed Bowl ${bowlId}`}</Text>
-          </Pressable>
-        ) : null;
-        if (!simulator || integratedDetection) return (
-          <BowlScanCard key={bowlId} bowlId={bowlId} detection={bowlResults[bowlId]} errorMessage={bowlErrors[bowlId]}
-            isAnyScanRunning={scanBusy} isScanning={scanningBowlId === bowlId} onScan={scanBowl} feed={feed} />
-        );
-        return (
-          <View key={bowlId} style={styles.card}>
-            <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
-            <View style={styles.bowlActions}>{feed}</View>
-          </View>
-        );
-      })}
+          ) : null;
+          if (!simulator || integratedDetection) return (
+            <BowlScanCard key={bowlId} bowlId={bowlId} detection={bowlResults[bowlId]} errorMessage={bowlErrors[bowlId]}
+              isAnyScanRunning={scanBusy} isScanning={scanningBowlId === bowlId} onScan={scanBowl} feed={feed} feedStatus={feedStatus} />
+          );
+          return (
+            <View key={bowlId} style={styles.card}>
+              <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
+              <View style={styles.bowlActions}>{feed}</View>
+              {feedStatus}
+            </View>
+          );
+        })}
+      </View>
     </ScrollView>
   );
 }
@@ -103,6 +121,7 @@ function BowlScanCard({
   isScanning,
   onScan,
   feed,
+  feedStatus,
 }: {
   bowlId: BowlId;
   detection: FoodDetectionResponse | null;
@@ -111,31 +130,20 @@ function BowlScanCard({
   isScanning: boolean;
   onScan: (bowlId: BowlId) => void;
   feed?: ReactNode;
+  feedStatus?: ReactNode;
 }) {
   return (
     <View style={styles.card}>
-      <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
-      <View style={styles.bowlActions}>
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.scanButton,
-            pressed ? styles.buttonPressed : null,
-            isAnyScanRunning ? styles.buttonDisabled : null,
-          ]}
-          onPress={() => onScan(bowlId)}
-          disabled={isAnyScanRunning}
-        >
-          <Text style={styles.scanButtonText}>
-            {isScanning ? "Scanning..." : `Scan Bowl ${bowlId}`}
-          </Text>
-        </Pressable>
-        {feed}
+      <View style={design.row}>
+        <View style={[design.iconTile, styles.bowlTile, bowlId === 1 && styles.warm, bowlId === 3 && styles.neutral]}>
+          <FeederIcon name={`bowl-${bowlId}`} size={27} />
+        </View>
+        <Text style={[styles.cardTitle, styles.action]}>Bowl {bowlId}</Text>
+        {detection ? <Text style={[design.badge, styles.contentBadge]}>{foodLabel(detection.analysis.foodClass)}</Text> : null}
       </View>
-
       {isScanning ? (
         <View style={styles.inlineLoading}>
-          <ActivityIndicator color="#4aa9a3" />
+          <ActivityIndicator color={colors.teal} />
           <Text style={styles.mutedText}>Scanning Bowl {bowlId}...</Text>
         </View>
       ) : null}
@@ -163,6 +171,26 @@ function BowlScanCard({
       ) : !isScanning && !errorMessage ? (
         <Text style={styles.mutedText}>No bowl analysis is available yet.</Text>
       ) : null}
+      <View style={styles.bowlActions}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Scan Bowl ${bowlId}`}
+          style={({ pressed }) => [
+            styles.retryButton,
+            styles.action,
+            pressed ? styles.buttonPressed : null,
+            isAnyScanRunning ? styles.buttonDisabled : null,
+          ]}
+          onPress={() => onScan(bowlId)}
+          disabled={isAnyScanRunning}
+        >
+          <Text style={styles.retryButtonText}>
+            {isScanning ? "Scanning…" : "Scan"}
+          </Text>
+        </Pressable>
+        {feed}
+      </View>
+      {feedStatus}
     </View>
   );
 }
@@ -174,14 +202,9 @@ function FoodDetectionResult({
 }) {
   return (
     <View style={styles.result}>
-      <Text style={styles.resultLabel}>Detected content</Text>
-      <Text style={styles.resultTitle}>
-        {getFoodClassDisplayName(detection.analysis.foodClass)}
+      <Text style={styles.mutedText}>
+        {`Scanned at ${formatTime(detection.capturedAt)} · ${getConfidenceDisplayName(detection.analysis.confidence)}`}
       </Text>
-      <Text style={styles.confidenceText}>
-        {getConfidenceDisplayName(detection.analysis.confidence)}
-      </Text>
-
       {detection.analysis.uncertain ? (
         <Text style={styles.warningText}>
           The image was unclear. Check the bowl position and try again.
@@ -191,139 +214,35 @@ function FoodDetectionResult({
       {detection.analysis.notes ? (
         <Text style={styles.notesText}>{detection.analysis.notes}</Text>
       ) : null}
-
-      <Text style={styles.mutedText}>
-        Last scanned: {formatTimestamp(detection.capturedAt)}
-      </Text>
     </View>
   );
 }
 
-function formatTimestamp(timestamp: string) {
-  const date = new Date(timestamp);
-
-  if (!timestamp || Number.isNaN(date.getTime())) {
-    return "Not available";
-  }
-
-  return date.toLocaleString();
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: 24,
-    backgroundColor: "#ffffff",
-    gap: 20,
-  },
-  text: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: "#4b5563",
-  },
-  card: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#f9fafb",
-  },
-  bowlActions: {
-    marginTop: 10,
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  cardTitle: {
-    fontSize: 18,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  scanButton: {
-    minHeight: 44,
-    maxWidth: "100%",
-    justifyContent: "center",
-    paddingVertical: 9,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    backgroundColor: "#4aa9a3",
-  },
-  scanButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#ffffff",
-  },
-  buttonPressed: {
-    opacity: 0.75,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  inlineLoading: {
-    marginTop: 16,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  mutedText: {
-    marginTop: 14,
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#6b7280",
-  },
-  errorPanel: {
-    marginTop: 16,
-    gap: 12,
-  },
-  errorText: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#b91c1c",
-  },
-  retryButton: {
-    alignSelf: "flex-start",
-    paddingVertical: 8,
-    paddingHorizontal: 12,
-    borderRadius: 8,
-    borderWidth: 1,
-    borderColor: "#4aa9a3",
-    backgroundColor: "#ffffff",
-  },
-  retryButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#4aa9a3",
-  },
-  result: {
-    marginTop: 18,
-    gap: 8,
-  },
-  resultLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#6b7280",
-  },
-  resultTitle: {
-    fontSize: 24,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  confidenceText: {
-    fontSize: 16,
-    fontWeight: "700",
-    color: "#4aa9a3",
-  },
-  warningText: {
-    padding: 12,
-    borderRadius: 8,
-    backgroundColor: "#fef3c7",
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#92400e",
-  },
-  notesText: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#4b5563",
-  },
+  container: design.container,
+  stack: { gap: 15 },
+  text: design.text,
+  card: { ...design.card, padding: 15, gap: 15 },
+  cardTitle: { ...design.value, fontSize: 17 },
+  bowlTile: { width: 45, height: 45, borderRadius: 14 },
+  warm: { backgroundColor: colors.peach },
+  neutral: { backgroundColor: colors.background },
+  contentBadge: { backgroundColor: colors.mint, color: colors.teal, flexShrink: 1 },
+  bowlActions: { flexDirection: "row", flexWrap: "wrap", gap: 10 },
+  action: { flex: 1, minWidth: 92 },
+  wideAction: { flex: 1, minWidth: 122 },
+  scanButton: design.button,
+  scanButtonText: design.buttonText,
+  retryButton: { ...design.button, ...design.secondary },
+  retryButtonText: { ...design.buttonText, ...design.secondaryText },
+  buttonPressed: { opacity: 0.8 },
+  buttonDisabled: design.disabled,
+  result: { gap: 6 },
+  warningText: design.error,
+  notesText: design.text,
+  mutedText: design.muted,
+  inlineLoading: design.row,
+  errorPanel: { padding: 10, borderRadius: 12, gap: 7, backgroundColor: colors.peach },
+  errorText: design.error,
+  feedStatus: { padding: 10, borderRadius: 12, gap: 6, backgroundColor: colors.mint },
 });

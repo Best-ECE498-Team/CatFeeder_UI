@@ -1,7 +1,7 @@
 import { PI_API_BASE_URL } from "../constants/api";
 
 const DEFAULT_TIMEOUT_MS = 15000;
-const FOOD_DETECTION_TIMEOUT_MS = 90000;
+export const FOOD_DETECTION_TIMEOUT_MS = 90000;
 
 export type TemperatureReading =
   | { state: "fresh" | "stale"; celsius: number }

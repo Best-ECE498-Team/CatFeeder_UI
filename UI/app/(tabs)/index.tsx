@@ -1,434 +1,169 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
-import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
-import { ConnectionStatus } from "../../components/ConnectionStatus";
-import { PI_API_BASE_URL } from "../../constants/api";
+import { colors, design, FeederIcon, foodLabel, formatTime, PawPlateCat, ScreenHeading } from "../../components/feederDesign";
+import { getSimulatorSchedules, type SimulatorSchedules } from "../../services/pawplateApi";
+import { nextFeeding } from "../../services/upcomingFeeding";
 import { usePawPlate } from "../../state/PawPlateContext";
-import {
-  getConfidenceDisplayName,
-  getFoodClassDisplayName,
-  isSimulatorStatus,
-  requestSimulatorRecovery,
-  THERMAL_CHANNELS,
-  type FoodDetectionResponse,
-  type TemperatureReading,
-} from "../../services/pawplateApi";
-import type { BowlId } from "../../services/bowlStorageService";
+import { FAULT_MESSAGES, formatTemperature, THERMAL_FAULT, useFeederDiagnostics } from "../../state/useFeederDiagnostics";
 
-const BOWL_IDS: BowlId[] = [1, 2, 3];
-const STATUS_INTERVAL_MS = 2000;
-const TEMPERATURE_FRESHNESS_MS = 5000;
-const BOARD_LINK_LABELS = {
-  online: "Online",
-  unreachable: "Unreachable",
-  unknown: "Unknown",
-};
-const HEATER_STATE = { idle: "Idle", heating: "Heating", cutoff: "Cut off", unknown: "Unknown" };
-const COOLING_STATE = { cooling: "Cooling", holding: "Holding", unknown: "Unknown" };
-const THERMAL_FAULT = {
-  none: "No thermal faults reported",
-  sensor_missing: "A temperature sensor is unavailable",
-  overheat: "Simulated surface overheat. Heating cut off.",
-  heat_failed: "Simulated serving temperature was not reached",
-  unknown: "Current thermal status unavailable",
-};
-const FAULT_MESSAGES = {
-  communication_lost: "Controller connection lost. Unconfirmed operations will not restart automatically.",
-  thermal_telemetry_lost: "Thermal readings are unavailable. Controller diagnostics are still reachable.",
-  actuator_jammed: "Simulated lift jammed. Recover the feeder before scanning or feeding.",
-  sensor_missing: THERMAL_FAULT.sensor_missing,
-  overheat: THERMAL_FAULT.overheat,
-  heat_failed: THERMAL_FAULT.heat_failed,
-  power_lost: "Backup battery depleted. The simulated feeder is offline.",
-  battery_low: "Backup battery is low.",
-  battery_monitor_unavailable: "Battery monitor unavailable.",
-};
-const POWER_SOURCE = { wall: "Wall adapter", battery: "Backup battery", offline: "No feeder power", unknown: "Unknown" };
-const CHARGE_STATE = { charging: "Charging", full: "Full", discharging: "Discharging", depleted: "Depleted", unknown: "Unknown" };
+const bowls = [1, 2, 3] as const;
 
 export default function HomeScreen() {
-  const {
-    bowlResults,
-    connectionState,
-    isStatusLoading,
-    refreshStatus,
-    status,
-    statusError,
-    statusTiming,
-  } = usePawPlate();
-  const [now, setNow] = useState(Date.now());
-  const [isRecovering, setIsRecovering] = useState(false);
-  const [recoveryMessage, setRecoveryMessage] = useState("");
+  const { bowlResults, connectionState, status, statusError, refreshStatus, isStatusLoading, refreshSimulatorDetections } = usePawPlate();
+  const { now, simulator, hardware, thermal, faults, temperaturesAreStale, batteryLevel,
+    powerIsFresh, powerWarning, faultStatusIsStale, lastReportedFaults } = useFeederDiagnostics();
+  const [snapshot, setSnapshot] = useState<SimulatorSchedules | null>(null);
+  const [scheduleError, setScheduleError] = useState(false);
+  const [scheduleRefresh, setScheduleRefresh] = useState(0);
+  const { width, fontScale } = useWindowDimensions();
+  const hasSchedules = status?.scheduled_feeding === "simulator";
+  const hasBowlResults = status?.food_detection === "simulator";
+  useFocusEffect(useCallback(() => {
+    if (hasBowlResults) void refreshSimulatorDetections();
+  }, [hasBowlResults, refreshSimulatorDetections, scheduleRefresh]));
 
   useFocusEffect(useCallback(() => {
-    let interval: ReturnType<typeof setInterval> | undefined;
-    const poll = () => {
-      setNow(Date.now());
-      void refreshStatus("poll");
-    };
-    const updatePolling = (state: typeof AppState.currentState) => {
-      clearInterval(interval);
-      if (state === "active") {
-        poll();
-        interval = setInterval(poll, STATUS_INTERVAL_MS);
-      }
-    };
-    const subscription = AppState.addEventListener("change", updatePolling);
-    updatePolling(AppState.currentState);
-    return () => {
-      subscription.remove();
-      clearInterval(interval);
-    };
-  }, [refreshStatus]));
-
-  const hardware = status?.hardware;
-  const simulator = isSimulatorStatus(status);
-  const thermal = hardware?.thermal;
-  const power = hardware?.power;
-  const faults = status?.fault_monitor;
-  const elapsed = statusTiming
-    ? Math.max(0, now - statusTiming.startedAt, statusTiming.receivedAt - statusTiming.startedAt)
-    : 0;
-  const apiLink = statusError ? "Unreachable" : status ? "Reachable" : "Unknown";
-  let boardLink = "Unknown";
-  if (statusError) boardLink = "Unknown (API unreachable)";
-  else if (hardware && elapsed <= TEMPERATURE_FRESHNESS_MS) {
-    boardLink = BOARD_LINK_LABELS[hardware.board_link];
-  }
-  const temperaturesAreStale = Boolean(statusError) || hardware?.board_link !== "online" ||
-    hardware.sample_age_ms === null || hardware.sample_age_ms + elapsed > TEMPERATURE_FRESHNESS_MS;
-  const powerIsFresh = !statusError && power?.state === "fresh" && power.sample_age_ms !== null &&
-    power.sample_age_ms + elapsed <= TEMPERATURE_FRESHNESS_MS;
-  const batteryLevel = power?.battery_percent != null ? `${power.battery_percent}%${powerIsFresh ? "" : " (stale)"}` : "Not available";
-  const powerWarning = powerIsFresh && power.power_source === "offline" ? "Backup battery depleted. The simulated feeder is offline."
-    : powerIsFresh && power.power_source === "battery" && power.battery_percent !== null && power.battery_percent <= 20
-      ? "Backup battery is low."
-      : powerIsFresh && power.battery_percent === null ? "Battery monitor unavailable." : "";
-  const faultStatusIsStale = Boolean(statusError) || elapsed > TEMPERATURE_FRESHNESS_MS;
-  const lastReportedFaults = faultStatusIsStale
-    ? [...(faults?.active ?? []), ...(faults?.last_reported ?? [])]
-    : faults?.last_reported ?? [];
-
-  const recover = async () => {
-    if (isRecovering) return;
-    setIsRecovering(true);
-    setRecoveryMessage("");
-    try {
-      const outcome = await requestSimulatorRecovery();
-      setRecoveryMessage(outcome === "recovered" ? "Recovery confirmed. Interrupted feeds were not restarted." : "No fault required a reset.");
-      await refreshStatus("poll");
-    } catch (error) {
-      setRecoveryMessage(error instanceof Error ? error.message : "Could not confirm recovery.");
-    } finally {
-      setIsRecovering(false);
+    let current = true;
+    if (hasSchedules) {
+      setSnapshot(null);
+      setScheduleError(false);
+      void getSimulatorSchedules().then((value) => {
+        if (current) setSnapshot(value);
+      }, () => {
+        if (current) setScheduleError(true);
+      });
     }
-  };
+    return () => { current = false; };
+  }, [hasSchedules, scheduleRefresh]));
+
+  const upcoming = hasSchedules && !statusError ? nextFeeding(snapshot, now) : null;
+  const activeFaults = faultStatusIsStale ? [] : faults?.active ?? [];
+  const thermalWarning = !faults && !temperaturesAreStale && thermal &&
+    thermal.fault !== "unknown" && thermal.fault !== "none" ? THERMAL_FAULT[thermal.fault] : "";
+  const healthy = connectionState === "connected" && !statusError && !faultStatusIsStale &&
+    hardware?.board_link === "online" && faults?.observed && !activeFaults.length && !lastReportedFaults.length;
+  const headline = statusError ? "API unreachable" : connectionState === "connected" ? "Connected" :
+    connectionState === "connecting" ? "Connecting" : status ? "Feeder disconnected" : "Connection unknown";
+  const cooling1 = formatTemperature(thermal?.temperatures.cooling_1_food_ir ?? hardware?.temperatures.cooler_1_ntc, temperaturesAreStale, true);
+  const cooling2 = formatTemperature(thermal?.temperatures.cooling_2_food_ir ?? hardware?.temperatures.cooler_2_ntc, temperaturesAreStale, true);
+  const food = upcoming ? bowlResults[upcoming.bowlId] : null;
 
   return (
-    <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.panel}>
-        <View style={styles.panelHeader}>
-          <View style={styles.panelTitleContainer}>
-            <Text style={styles.panelTitle}>{simulator ? "Simulator API" : "Feeder API"}</Text>
-            <Text style={styles.caption}>{PI_API_BASE_URL}</Text>
+    <ScrollView style={design.page} contentContainerStyle={design.container}
+      refreshControl={<RefreshControl refreshing={isStatusLoading} onRefresh={() => {
+        setScheduleRefresh((current) => current + 1);
+        void refreshStatus();
+      }} />}>
+      <ScreenHeading title="PawPlate" simulator={simulator} leading={<FeederIcon name="paw" size={29} />} />
+      <View style={styles.hero}>
+        <View style={styles.heroCopy}>
+          <View style={design.row}>
+            {healthy ? <FeederIcon name="connection-check" size={17} /> : null}
+            <Text style={styles.health} accessibilityLiveRegion="polite">
+              {headline}{healthy ? " · No faults" : activeFaults.length ? " · Faults active" : ""}
+            </Text>
           </View>
-          <ConnectionStatus state={connectionState} isLoading={isStatusLoading} />
+          <Pressable accessibilityRole="button" accessibilityLabel="View feeding schedule"
+            onPress={() => router.navigate("/schedule")} style={[design.row, styles.nextLink]}>
+            <Text style={styles.health}>Next feeding</Text>
+            <FeederIcon name="view-bowls" size={18} />
+          </Pressable>
+          <Text style={[styles.nextTime, !upcoming && styles.noMeal]}>{upcoming?.time ??
+            (scheduleError || statusError ? "Unavailable" : snapshot && hasSchedules ? "No enabled schedules" :
+              hasSchedules ? "Loading…" : "Unavailable")}</Text>
+          {upcoming ? <Text style={design.text}>
+            {`${upcoming.day} · Bowl ${upcoming.bowlId}${food ? " · " + foodLabel(food.analysis.foodClass) : ""}`}
+          </Text> : null}
         </View>
-
-        {statusError ? <Text style={styles.errorText}>{statusError}</Text> : null}
-
-        {status ? (
-          <View style={styles.statusRows}>
-            <StatusRow label="Device" value={status.device} />
-            {!simulator ? <StatusRow label="Raspberry Pi" value={status.raspberry_pi_ip || "Not available"} /> : null}
-            <StatusRow
-              label="Last updated"
-              value={formatTimestamp(status.timestamp)}
-            />
-          </View>
-        ) : null}
-
-        <Pressable
-          accessibilityRole="button"
-          style={({ pressed }) => [
-            styles.primaryButton,
-            pressed ? styles.buttonPressed : null,
-            isStatusLoading ? styles.buttonDisabled : null,
-          ]}
-          onPress={() => void refreshStatus()}
-          disabled={isStatusLoading}
-        >
-          <Text style={styles.primaryButtonText}>
-            {isStatusLoading ? "Checking..." : "Refresh Connection"}
+        {width >= 350 && fontScale <= 1.3 ? <PawPlateCat /> : null}
+      </View>
+      {statusError || activeFaults.length || lastReportedFaults.length || thermalWarning || (!faults && powerWarning) ? (
+        <View style={styles.alerts} accessibilityLiveRegion="polite">
+          {statusError ? <Text style={design.error}>{statusError}</Text> : null}
+          {activeFaults.map((fault) => <Text key={fault} style={design.error}>{FAULT_MESSAGES[fault]}</Text>)}
+          {[...new Set(lastReportedFaults)].filter((fault) => !activeFaults.includes(fault)).map((fault) =>
+            <Text key={fault} style={design.error}>Last reported: {FAULT_MESSAGES[fault]}</Text>)}
+          {!faults && powerWarning ? <Text style={design.error}>{powerWarning}</Text> : null}
+          {thermalWarning ? <Text style={design.error}>{thermalWarning}</Text> : null}
+        </View>
+      ) : null}
+      <View style={[design.card, styles.metrics]}>
+        <View style={styles.metric}>
+          <FeederIcon name="snowflake" />
+          <Text style={styles.metricValue} accessibilityLabel={cooling1 === "—" ? "Not available" : undefined}>{cooling1}</Text>
+          <Text style={design.muted}>Cooling 1{thermal ? "" : " NTC"}</Text>
+        </View>
+        <View style={[styles.metric, styles.metricDivider]}>
+          <FeederIcon name="snowflake" />
+          <Text style={styles.metricValue} accessibilityLabel={cooling2 === "—" ? "Not available" : undefined}>{cooling2}</Text>
+          <Text style={design.muted}>Cooling 2{thermal ? "" : " NTC"}</Text>
+        </View>
+        <View style={[styles.metric, styles.metricDivider]}>
+          <FeederIcon name="battery" />
+          <Text style={styles.metricValue} accessibilityLabel={batteryLevel === "Not available" ? "Not available" : undefined}>
+            {batteryLevel === "Not available" ? "—" : powerIsFresh ? batteryLevel : "Stale"}
           </Text>
+          <Text style={design.muted}>Battery</Text>
+        </View>
+      </View>
+      <View style={[design.section, design.row, styles.spread]}>
+        <Text style={design.sectionTitle}>Bowls</Text>
+        <Pressable accessibilityRole="button" accessibilityLabel="View all bowls" style={[design.row, styles.viewAll]}
+          onPress={() => router.navigate("/bowls")}>
+          <Text style={styles.health}>View all</Text>
+          <FeederIcon name="view-bowls" size={18} />
         </Pressable>
       </View>
-
-      {faults ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Simulator faults</Text>
-          <View accessibilityLiveRegion="polite">
-            {faultStatusIsStale ? <Text style={styles.caption}>Current fault status is unavailable. Showing last reported faults.</Text> : null}
-            {!faultStatusIsStale && faults.active.map((fault) => <Text key={fault} style={styles.errorText}>{FAULT_MESSAGES[fault]}</Text>)}
-            {lastReportedFaults.map((fault) => <Text key={fault} style={styles.errorText}>Last reported: {FAULT_MESSAGES[fault]}</Text>)}
-            {!faultStatusIsStale && faults.active.length > 0 && !faults.observed ? (
-              <Text style={styles.caption}>Some controller diagnostics are unavailable.</Text>
-            ) : null}
-            {!faultStatusIsStale && !faults.active.length ? (
-              <Text style={styles.caption}>{faults.observed ? "No active simulator faults." : "Waiting for controller diagnostics."}</Text>
-            ) : null}
-          </View>
-          {!faultStatusIsStale && faults.can_recover ? (
-            <Pressable accessibilityRole="button" style={styles.primaryButton} disabled={isRecovering} onPress={() => void recover()}>
-              <Text style={styles.primaryButtonText}>{isRecovering ? "Recovering…" : "Recover simulated feeder"}</Text>
-            </Pressable>
-          ) : null}
-          {recoveryMessage ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{recoveryMessage}</Text> : null}
-        </View>
-      ) : null}
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Bowl Overview</Text>
-        {BOWL_IDS.map((bowlId) => (
-          <BowlSummary
-            key={bowlId}
-            bowlId={bowlId}
-            detection={bowlResults[bowlId]}
-          />
-        ))}
+      <View style={[design.card, styles.bowlList]}>
+        {bowls.map((bowlId) => {
+          const detection = bowlResults[bowlId];
+          return (
+            <View key={bowlId} style={[styles.bowlRow, bowlId < 3 && design.divider]}>
+              <View style={[design.iconTile, styles.tile, bowlId === 1 && styles.warm, bowlId === 3 && styles.neutral]}>
+                <FeederIcon name={`overview-bowl-${bowlId}`} size={23} />
+              </View>
+              <View style={styles.bowlLabel}>
+                <Text style={design.value}>Bowl {bowlId}</Text>
+                <Text style={design.muted}>{detection ? `Scanned ${formatTime(detection.capturedAt)}` : "No saved scan"}</Text>
+              </View>
+              {detection ? <Text style={design.value}>{foodLabel(detection.analysis.foodClass)}</Text> : null}
+            </View>
+          );
+        })}
       </View>
-
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>Feeder Hardware</Text>
-        <View style={styles.hardwareGrid}>
-          <HardwareRow label="API status" value={apiLink} />
-          <HardwareRow label={simulator ? "Simulated controller link" : "STM32 board link"} value={boardLink} />
-          <HardwareRow
-            label="Heater NTC temperature"
-            value={formatTemperature(hardware?.temperatures.heater_ntc, temperaturesAreStale)}
-          />
-          <HardwareRow
-            label="Cooler 1 NTC temperature"
-            value={formatTemperature(hardware?.temperatures.cooler_1_ntc, temperaturesAreStale)}
-          />
-          <HardwareRow
-            label="Cooler 2 NTC temperature"
-            value={formatTemperature(hardware?.temperatures.cooler_2_ntc, temperaturesAreStale)}
-          />
-          <HardwareRow label="Tray position" value="Not available" />
-          {!power ? <HardwareRow label="Battery level" value="Not available" /> : null}
-          <HardwareRow label="Heater state"
-            value={thermal ? HEATER_STATE[temperaturesAreStale ? "unknown" : thermal.heater_state] : "Awaiting integration"} />
-          <HardwareRow label="Cooler state"
-            value={thermal ? COOLING_STATE[temperaturesAreStale ? "unknown" : thermal.cooling_state] : "Awaiting integration"} />
-          <HardwareRow label="Door position" value="Not available" />
-          <HardwareRow label="Bowl-lift state" value="Not available" />
-        </View>
-      </View>
-      {power ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Simulated power monitoring</Text>
-          {!faults && powerWarning ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{powerWarning}</Text> : null}
-          <View style={styles.hardwareGrid}>
-            <HardwareRow label="Power source" value={POWER_SOURCE[powerIsFresh ? power.power_source : "unknown"]} />
-            <HardwareRow label="Battery level" value={batteryLevel} />
-            <HardwareRow label="Battery state" value={CHARGE_STATE[powerIsFresh ? power.charge_state : "unknown"]} />
-          </View>
-        </View>
-      ) : null}
-      {thermal ? (
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Simulated thermal monitoring</Text>
-          {!faults ? <Text accessibilityLiveRegion="polite" style={styles.caption}>
-            {THERMAL_FAULT[temperaturesAreStale ? "unknown" : thermal.fault]}
-          </Text> : null}
-          <View style={styles.hardwareGrid}>
-            {THERMAL_CHANNELS.map(([name, label]) => (
-              <HardwareRow key={name} label={label} value={formatTemperature(thermal.temperatures[name], temperaturesAreStale)} />
-            ))}
-          </View>
-        </View>
-      ) : null}
+      <Pressable accessibilityRole="button" style={[design.card, design.row, styles.diagnostics]}
+        onPress={() => router.push("/diagnostics")}>
+        <FeederIcon name="diagnostics" />
+        <Text style={[design.text, styles.bowlLabel]}>Hardware diagnostics</Text>
+        <FeederIcon name="chevron-right" size={18} />
+      </Pressable>
+      {status?.timestamp && !statusError ? <Text style={styles.footer}>Last updated at {formatTime(status.timestamp)}</Text> : null}
     </ScrollView>
   );
 }
 
-function BowlSummary({
-  bowlId,
-  detection,
-}: {
-  bowlId: BowlId;
-  detection: FoodDetectionResponse | null;
-}) {
-  return (
-    <View style={styles.summaryCard}>
-      <Text style={styles.summaryTitle}>Bowl {bowlId}</Text>
-      {detection ? (
-        <>
-          <Text style={styles.summaryValue}>
-            {getFoodClassDisplayName(detection.analysis.foodClass)}
-          </Text>
-          <Text style={styles.caption}>
-            {getConfidenceDisplayName(detection.analysis.confidence)}
-          </Text>
-          <Text style={styles.caption}>
-            Last scan: {formatTimestamp(detection.capturedAt)}
-          </Text>
-        </>
-      ) : (
-        <Text style={styles.caption}>No scan saved yet.</Text>
-      )}
-    </View>
-  );
-}
-
-function StatusRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.statusRow}>
-      <Text style={styles.statusLabel}>{label}</Text>
-      <Text style={styles.statusValue}>{value}</Text>
-    </View>
-  );
-}
-
-function HardwareRow({ label, value }: { label: string; value: string }) {
-  return (
-    <View style={styles.hardwareRow}>
-      <Text style={styles.statusLabel}>{label}</Text>
-      <Text style={styles.statusValue}>{value}</Text>
-    </View>
-  );
-}
-
-function formatTemperature(reading: TemperatureReading | undefined, stale: boolean) {
-  if (!reading || reading.state === "unavailable") return "Not available";
-  const state = stale ? "stale" : reading.state;
-  return `${reading.celsius} °C (${state})`;
-}
-
-function formatTimestamp(timestamp: string) {
-  const date = new Date(timestamp);
-
-  if (!timestamp || Number.isNaN(date.getTime())) {
-    return "Not available";
-  }
-
-  return date.toLocaleString();
-}
-
 const styles = StyleSheet.create({
-  container: {
-    flexGrow: 1,
-    padding: 24,
-    backgroundColor: "#ffffff",
-    gap: 24,
-  },
-  panel: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#f9fafb",
-    gap: 16,
-  },
-  panelHeader: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    justifyContent: "space-between",
-    flexWrap: "wrap",
-    gap: 12,
-  },
-  panelTitleContainer: {
-    flexGrow: 1,
-    flexShrink: 1,
-    minWidth: 0,
-  },
-  panelTitle: {
-    fontSize: 18,
-    fontWeight: "700",
-    color: "#1f2937",
-  },
-  caption: {
-    marginTop: 4,
-    fontSize: 14,
-    lineHeight: 20,
-    color: "#6b7280",
-    flexShrink: 1,
-  },
-  errorText: {
-    fontSize: 15,
-    lineHeight: 22,
-    color: "#b91c1c",
-  },
-  statusRows: {
-    gap: 10,
-  },
-  statusRow: {
-    gap: 4,
-  },
-  statusLabel: {
-    fontSize: 13,
-    fontWeight: "700",
-    color: "#6b7280",
-  },
-  statusValue: {
-    fontSize: 16,
-    color: "#1f2937",
-  },
-  primaryButton: {
-    alignSelf: "flex-start",
-    paddingVertical: 10,
-    paddingHorizontal: 14,
-    borderRadius: 8,
-    backgroundColor: "#4aa9a3",
-  },
-  primaryButtonText: {
-    fontSize: 14,
-    fontWeight: "700",
-    color: "#ffffff",
-  },
-  buttonPressed: {
-    opacity: 0.75,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  section: {
-    gap: 12,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  summaryCard: {
-    padding: 16,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#ffffff",
-  },
-  summaryTitle: {
-    fontSize: 16,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  summaryValue: {
-    marginTop: 8,
-    fontSize: 20,
-    fontWeight: "800",
-    color: "#2f7f79",
-  },
-  hardwareGrid: {
-    gap: 10,
-  },
-  hardwareRow: {
-    padding: 14,
-    borderWidth: 1,
-    borderColor: "#e5e7eb",
-    borderRadius: 8,
-    backgroundColor: "#f9fafb",
-    gap: 4,
-  },
+  hero: { backgroundColor: colors.hero, borderRadius: 23, minHeight: 159, padding: 18, flexDirection: "row", alignItems: "center", gap: 8 },
+  heroCopy: { flex: 1, alignSelf: "stretch", justifyContent: "center" },
+  health: { color: colors.teal, fontSize: 13, fontWeight: "700", flexShrink: 1 },
+  nextLink: { alignSelf: "flex-start", minHeight: 44, gap: 3 },
+  nextTime: { fontSize: 33, fontWeight: "700", letterSpacing: -0.9, marginBottom: 7, color: colors.ink },
+  noMeal: { fontSize: 23 },
+  alerts: { gap: 5, backgroundColor: colors.peach, borderRadius: 14, padding: 12, marginTop: 14 },
+  metrics: { flexDirection: "row", paddingVertical: 16, marginTop: 14 },
+  metric: { flex: 1, alignItems: "center", paddingHorizontal: 5, rowGap: 3 },
+  metricValue: { color: colors.ink, fontSize: 21, fontWeight: "700", textAlign: "center" },
+  metricDivider: { borderLeftWidth: 1, borderLeftColor: colors.border },
+  spread: { justifyContent: "space-between", marginTop: 17, marginBottom: 4 },
+  viewAll: { minHeight: 44, gap: 3 },
+  bowlList: { paddingHorizontal: 15 },
+  bowlRow: { flexDirection: "row", alignItems: "center", minHeight: 59, paddingVertical: 7, gap: 11 },
+  bowlLabel: { flex: 1 },
+  tile: { width: 37, height: 37 },
+  warm: { backgroundColor: colors.peach },
+  neutral: { backgroundColor: colors.background },
+  diagnostics: { marginTop: 17, minHeight: 60, padding: 15 },
+  footer: { marginTop: 15, textAlign: "center", color: colors.muted, fontSize: 12 },
 });

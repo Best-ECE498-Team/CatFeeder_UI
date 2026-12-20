@@ -48,7 +48,12 @@ export type ConnectionState =
   | "unknown";
 
 type BowlErrors = Record<BowlId, string | null>;
-type ManualFeedView = { bowlId: BowlId; message: string; pending: boolean };
+type ManualFeedView = {
+  bowlId: BowlId;
+  message: string;
+  pending: boolean;
+  phase: "feeding" | "checking" | "pending" | "completed" | "skipped" | "failed" | "unconfirmed";
+};
 
 type SavedData = {
   bowlResults: BowlResults;
@@ -336,20 +341,20 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
     pendingFeed.current = command;
     feedInFlight.current = true;
     setIsFeeding(true);
-    setManualFeed({ bowlId, message: check ? "Checking simulated feed…" : "Simulated feeding in progress…", pending: true });
+    setManualFeed({ bowlId, message: "", pending: true, phase: check ? "checking" : "feeding" });
     try {
       const result = await requestManualFeed(id, bowlId, check);
       setConnectionState("connected");
-      if (result.finished_at === null) {
-        setManualFeed({ bowlId, message: result.detail, pending: true });
+      if (result.finished_at === null || result.status === "running") {
+        setManualFeed({ bowlId, message: result.detail, pending: true, phase: "pending" });
         return;
       }
       pendingFeed.current = null;
-      setManualFeed({ bowlId, message: result.detail, pending: false });
+      setManualFeed({ bowlId, message: result.detail, pending: false, phase: result.status });
       if (statusSnapshot?.value.food_detection === "simulator") void refreshSimulatorDetections();
       const event: HistoryEvent = {
         id: `feed-${id}`, bowlId, eventType: "simulated_feeding",
-        detectedContent: result.detail, timestamp: result.finished_at,
+        detectedContent: result.detail, timestamp: result.finished_at, feedOutcome: result.status,
         status: result.status === "completed" ? "success" : "warning",
       };
       try {
@@ -360,14 +365,14 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
           }
         });
       } catch {
-        setManualFeed({ bowlId, message: `${result.detail} Could not save it in History.`, pending: false });
+        setManualFeed({ bowlId, message: `${result.detail} Could not save it in History.`, pending: false, phase: result.status });
       }
     } catch (error) {
       if (error instanceof PawPlateApiError && (error.status === 404 || error.status === 409 || error.status === 422)) {
         pendingFeed.current = null;
-        setManualFeed({ bowlId, message: error.message, pending: false });
+        setManualFeed({ bowlId, message: error.message, pending: false, phase: check ? "unconfirmed" : "failed" });
       } else {
-        setManualFeed({ bowlId, message: "Couldn't confirm the simulated feed. Check its result before starting another.", pending: true });
+        setManualFeed({ bowlId, message: "Check its result before starting another feed.", pending: true, phase: "unconfirmed" });
       }
     } finally {
       feedInFlight.current = false;

@@ -1,131 +1,69 @@
-import { Tabs } from "expo-router";
-import { Image, StyleSheet, View } from "react-native";
+import { Tabs, useGlobalSearchParams, useIsFocused, usePathname } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import type { ReactNode } from "react";
+import { StyleSheet, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { colors, FeederIcon } from "../../components/feederDesign";
 
-const icons = {
-  home: require("../../assets/images/Home_Icon.png"),
-  bowls: require("../../assets/images/Bowls_Icon.png"),
-  schedule: require("../../assets/images/Schedule_Icon.png"),
-  settings: require("../../assets/images/Setting_Icon.png"),
-};
+const tabs = [
+  ["index", "Home", "home"],
+  ["bowls", "Bowls", "bowls"],
+  ["schedule", "Schedule", "schedule"],
+  ["history", "History", "history"],
+  ["settings", "Settings", "settings"],
+] as const;
 
-type TabIconName = keyof typeof icons;
-
-function TabIcon({ focused, name }: { focused: boolean; name: TabIconName }) {
+function AccessibleScene({ children }: { children: ReactNode }) {
+  const active = useIsFocused();
   return (
-    <Image
-      source={icons[name]}
-      style={[styles.icon, focused ? styles.activeIcon : styles.inactiveIcon]}
-      resizeMode="contain"
-    />
+    <View style={styles.scene} aria-hidden={!active} accessibilityElementsHidden={!active}
+      importantForAccessibility={active ? "auto" : "no-hide-descendants"}>
+      {children}
+    </View>
   );
 }
 
 export default function TabsLayout() {
+  const pathname = usePathname();
+  const { bottom } = useSafeAreaInsets();
+  const { from } = useGlobalSearchParams<{ from?: string }>();
+  const diagnostics = pathname === "/diagnostics";
+
   return (
-    <Tabs
-      screenOptions={{
-        tabBarActiveTintColor: "#4aa9a3",
-        tabBarInactiveTintColor: "#6b7280",
-        tabBarStyle: styles.tabBar,
-        tabBarLabelStyle: styles.label,
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: "PawPlate",
-          tabBarLabel: "Home",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} name="home" />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="bowls"
-        options={{
-          title: "Bowls",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} name="bowls" />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="schedule"
-        options={{
-          title: "Schedule",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} name="schedule" />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="history"
-        options={{
-          title: "History",
-          tabBarIcon: ({ color }) => (
-            <View style={[styles.historyIcon, { borderColor: color }]}>
-              <View style={[styles.hourHand, { backgroundColor: color }]} />
-              <View style={[styles.minuteHand, { backgroundColor: color }]} />
-            </View>
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: "Settings",
-          tabBarIcon: ({ focused }) => (
-            <TabIcon focused={focused} name="settings" />
-          ),
-        }}
-      />
-    </Tabs>
+    <SafeAreaView edges={["top", "left", "right"]} style={styles.safe}>
+      <StatusBar style="dark" />
+      <Tabs screenLayout={({ children }) => <AccessibleScene>{children}</AccessibleScene>} screenOptions={{
+        headerShown: false, sceneStyle: { backgroundColor: colors.background },
+        tabBarActiveTintColor: colors.teal, tabBarInactiveTintColor: colors.muted,
+        tabBarStyle: [styles.tabBar, { height: 62 + bottom, paddingBottom: 4 + bottom }],
+        tabBarLabelStyle: styles.label, tabBarLabelPosition: "below-icon",
+      }} backBehavior="history">
+        {tabs.map(([name, title, icon]) => {
+          const selected = diagnostics && name === (from === "settings" ? "settings" : "index");
+          return (
+            <Tabs.Screen key={name} name={name} options={{
+              title,
+              tabBarIcon: ({ focused }) => (
+                <View style={[styles.icon, (focused || selected) && styles.activeIcon]}>
+                  <FeederIcon name={focused || selected ? `${icon}-active` : icon} size={22} />
+                </View>
+              ),
+            }} />
+          );
+        })}
+        <Tabs.Screen name="diagnostics" options={{
+          title: "Diagnostics", tabBarButton: () => null, tabBarItemStyle: { display: "none" },
+        }} />
+      </Tabs>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  tabBar: {
-    height: 72,
-    paddingTop: 8,
-    paddingBottom: 10,
-    backgroundColor: "#ffffff",
-    borderTopColor: "#e5e7eb",
-  },
-  label: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  icon: {
-    width: 28,
-    height: 28,
-  },
-  activeIcon: {
-    opacity: 1,
-    transform: [{ scale: 1.08 }],
-  },
-  inactiveIcon: {
-    opacity: 0.55,
-  },
-  historyIcon: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    borderWidth: 2,
-  },
-  hourHand: {
-    position: "absolute",
-    left: 9,
-    top: 4,
-    width: 2,
-    height: 7,
-    borderRadius: 1,
-  },
-  minuteHand: {
-    position: "absolute",
-    left: 9,
-    top: 9,
-    width: 6,
-    height: 2,
-    borderRadius: 1,
-  },
+  safe: { flex: 1, backgroundColor: colors.background },
+  scene: { flex: 1 },
+  tabBar: { paddingTop: 5, backgroundColor: colors.panel, borderTopColor: colors.border },
+  label: { fontSize: 11, fontWeight: "600" },
+  icon: { width: 48, height: 30, alignItems: "center", justifyContent: "center", borderRadius: 15 },
+  activeIcon: { backgroundColor: colors.mint },
 });

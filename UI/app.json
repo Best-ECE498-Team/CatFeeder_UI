@@ -9,7 +9,9 @@
     "plugins": [
       "expo-router",
       "expo-status-bar",
-      "expo-video"
+      "expo-video",
+      "expo-image",
+      "@react-native-community/datetimepicker"
     ],
     "experiments": {
       "typedRoutes": true
