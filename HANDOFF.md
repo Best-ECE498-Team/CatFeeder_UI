@@ -1,12 +1,12 @@
 # PawPlate handoff
 
-State checked December 19, 2026.
+State checked December 20, 2026.
 
 ## Repositories and deployment
 
 | Component | Location | Current state |
 | --- | --- | --- |
-| Expo mobile app and Pi simulator candidate | `E:\git\CatFeeder_UI`, app in `UI/` | `20261215-Adding_Hardware_Simulator` is based on `15cb65b`. The local `backend/` candidate contains the Pi scan and telemetry sources plus the simulated positioning adapter and tests. The cached `origin/main` is `15cb65b` and local `main` is `b0737a2`. |
+| Expo app and Pi backend source | `E:\git\CatFeeder_UI`, app in `UI/` | Local and remote `main` are at `e23b751` with simulator PR #6 and UI PR #7 merged. Milestone 3.0 source reconciliation is on `20261220-Pi_Backend_Deployment`. |
 | STM32 firmware | `E:\git\CatFeeder_Firmware` (`../CatFeeder_Firmware`) | `main` at `58b3ac8`, clean. Treat this repository as a read-only hardware dependency. |
 | Raspberry Pi backend | `pawplate@PawPlate.local`, project in `~/PawPlate`, FastAPI sources in `~/PawPlate/backend` | SSH, live `GET /status`, and OpenAPI were verified on port 8000. Live status omitted hardware telemetry. The Pi project has no working Git checkout. The simulator candidate was tested in a disposable directory without changing the live backend. |
 
@@ -120,6 +120,14 @@ All 30 UI regression tests passed. TypeScript and Android and iOS Expo exports p
 The 2.9 polish aligns the six page headings and simulator badges. Home’s **Next feeding** control opens Schedule. The schedule editor offers a native time picker in Expo Go and keeps direct HH:MM entry. The selected clock time is saved in the schedule’s displayed time zone, regardless of the phone’s time zone. Bowls shows feeding progress and outcomes beside the selected bowl. **Check feed result** still retrieves the original request. History separates the outcome title, time, and details, including previously saved feed messages.
 
 Release verification passed all 30 UI regressions, TypeScript, and Android and iOS Expo exports. Read-only HTTP checks passed against the isolated simulator for status, schedules, and saved detections. Milestone 2.9 builds on the simulator backend already merged into `main` in [PR #6](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/6). On the phone, reload Expo Go, open Schedule from Home, and check that a time chosen in **Pick time** matches the saved schedule. Then try a simulator feed and compare the bowl’s outcome and the History entry. Native picker interaction and physical testing remain pending.
+
+### Milestone 3.0 · Raspberry Pi backend source
+
+Imported `analyze_food.py`, `camera_capture.py`, `image_processing.py`, and the interactive `test_capture_analyze.py`. All four match the Pi and both historical source backups byte for byte. Verified all five files in the pre-telemetry manifest and all seven files in the post-telemetry manifest. The candidate retains `main`'s recorder, telemetry, simulator routes, and guards. The four live production routes were inventoried read-only. The existing `raspberry_pi_ip` status field now accepts `PAWPLATE_PI_IP` from the service environment and defaults to an empty string.
+
+The [backend setup and isolation guide](backend/README.md) records the Pi's Python dependencies, camera and cloud requirements, source-backup scope, and isolated startup steps. Source imports excluded credentials and generated data. All 30 UI regressions and TypeScript passed. All backend Python files parsed, and Git ignore checks covered the private environment, virtual environment, camera images, results, and SQLite state. An isolated Windows FastAPI smoke test used a serial-module stub that fails on use. It verified the four production routes, configured display address, empty and populated results, and invalid scan request handling. The imported Pillow pipeline processed a generated fixture, and the classifier refused to run without a key.
+
+Pi-native production startup passed on `127.0.0.1:8002` from a disposable `/tmp/pawplate-milestone-3-0.*` directory and separate home. All eight staged files matched their transfer hashes and the Pi virtual environment matched the declared versions. The candidate matched the live API's four routes and status keys, returned 404 for a fresh home, rejected an invalid scan with 422, and returned a synthetic saved result. Port 8002 was closed and the temporary directory removed after the test. The original listeners on ports 8000 and 8001 were unchanged and the live API still responded. Physical camera, UART, and cloud classification remain outside this verification.
 
 ### Other pending work
 
