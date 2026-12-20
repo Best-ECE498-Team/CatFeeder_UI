@@ -5,7 +5,15 @@ import {
   getConfidenceDisplayName,
   getFoodClassDisplayName,
   type FoodDetectionResponse,
+  type ManualFeedResult,
 } from "./pawplateApi";
+
+export const FEED_OUTCOME_LABELS = {
+  completed: "Feeding complete",
+  skipped: "Feeding skipped",
+  failed: "Feeding failed",
+  unconfirmed: "Feeding unconfirmed",
+} satisfies Record<Exclude<ManualFeedResult["status"], "running">, string>;
 
 export type HistoryEvent = {
   id: string;
@@ -15,6 +23,7 @@ export type HistoryEvent = {
   confidence?: string;
   timestamp: string;
   details?: string;
+  feedOutcome?: keyof typeof FEED_OUTCOME_LABELS;
   status: "success" | "warning";
 };
 

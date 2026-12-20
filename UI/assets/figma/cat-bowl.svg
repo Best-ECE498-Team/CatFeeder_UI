@@ -1,0 +1,11 @@
+<svg preserveAspectRatio="none" overflow="visible" style="display: block;" width="101" height="44" viewBox="0 0 101 44" fill="none" xmlns="http://www.w3.org/2000/svg">
+<g id="food-bowl">
+<path id="Vector" d="M1.50001 11.5L7.50001 33.5C8.83335 39.5 13.1667 42.5 20.5 42.5H80.5C87.8333 42.5 92.1667 39.5 93.5 33.5L99.5 11.5H1.50001Z" fill="white" stroke-width="3" stroke-linejoin="round" stroke="#234B4E"/>
+<path id="Vector_2" d="M8.50001 28.5C36.5 37.1667 64.5 37.1667 92.5 28.5L91.5 33.5C90.1667 38.1667 86.5 40.5 80.5 40.5H20.5C14.5 40.5 10.8333 38.1667 9.50001 33.5L8.50001 28.5Z" fill="#E4EFEB"/>
+<path id="Vector_3" d="M50.5 21.5C77.562 21.5 99.5 17.0228 99.5 11.5C99.5 5.97715 77.562 1.5 50.5 1.5C23.4381 1.5 1.50001 5.97715 1.50001 11.5C1.50001 17.0228 23.4381 21.5 50.5 21.5Z" fill="white" stroke-width="3" stroke="#234B4E"/>
+<path id="Vector_4" d="M50.5 16.5C72.0391 16.5 89.5 14.2614 89.5 11.5C89.5 8.73858 72.0391 6.5 50.5 6.5C28.9609 6.5 11.5 8.73858 11.5 11.5C11.5 14.2614 28.9609 16.5 50.5 16.5Z" fill="#E8DACA" stroke-width="2" stroke="#234B4E"/>
+<path id="Vector_5" d="M37.5 12.5L39.5 7.5L45.5 8.5L47.5 13.5L37.5 12.5Z" fill="#B77745" stroke-width="1.5" stroke-linejoin="round" stroke="#234B4E"/>
+<path id="Vector_6" d="M51.5 13.5L50.5 8.5L55.5 6.5L59.5 10.5L57.5 14.5L51.5 13.5Z" fill="#B77745" stroke-width="1.5" stroke-linejoin="round" stroke="#234B4E"/>
+<path id="Vector_7" d="M62.5 13.5V9.5L67.5 7.5L71.5 11.5L69.5 13.5H62.5Z" fill="#B77745" stroke-width="1.5" stroke-linejoin="round" stroke="#234B4E"/>
+</g>
+</svg>

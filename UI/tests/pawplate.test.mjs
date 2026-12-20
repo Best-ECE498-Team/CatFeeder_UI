@@ -9,13 +9,19 @@ import { AppState, mountProvider, mountScreen, storage } from "./providerHarness
 
 const appRoot = new URL("../", import.meta.url).href;
 const harness = new URL("./providerHarness.mjs", import.meta.url).href;
-const nativeComponents = ["ActivityIndicator", "Pressable", "ScrollView", "Text", "TextInput", "View"];
+const routes = [];
+const testRouter = { push: (target) => routes.push(target), navigate: (target) => routes.push(target) };
+const nativeComponents = ["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Switch", "Text", "TextInput", "View"];
 const mockModules = {
   react: `export * from '${harness}';`,
   "@react-native-async-storage/async-storage": `export { storage as default } from '${harness}';`,
-  "expo-router": `export { useFocusEffect } from '${harness}';`,
-  "react-native": `export { AppState } from '${harness}'; export const Alert = { alert() {} }; export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
+  "expo-router": `export { useFocusEffect } from '${harness}'; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
+  "expo-image": `export const Image = "Image";`,
+  "@react-native-community/datetimepicker": `export default "DateTimePicker";`,
+  "expo-constants": `export default { expoConfig: { version: "1.0.0" } };`,
+  "react-native": `export { AppState } from '${harness}'; export const Alert = { alert() {} }; export const Platform = { OS: "ios" }; export const useWindowDimensions = () => ({ width: 390, fontScale: 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
 };
+globalThis.pawPlateTestRouter = testRouter;
 registerHooks({
   resolve(specifier, context, nextResolve) {
     if (context.parentURL?.startsWith(appRoot) && /\.tsx?$/.test(context.parentURL)) {
@@ -37,13 +43,18 @@ registerHooks({
       const source = ts.transpileModule(readFileSync(new URL(url), "utf8"), {
         compilerOptions: { module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.ReactJSX },
       }).outputText;
-      return { format: "module", shortCircuit: true, source };
+      return { format: "module", shortCircuit: true,
+        source: url.endsWith("/feederDesign.tsx") ? `const require = (asset) => asset;
+${source}` : source };
     }
     return nextLoad(url, context);
   },
 });
 
 const { PawPlateProvider } = await import("../state/PawPlateContext.tsx");
+const { default: DiagnosticsScreen } = await import("../app/(tabs)/diagnostics.tsx");
+const { default: SettingsScreen } = await import("../app/(tabs)/settings.tsx");
+const { nextFeeding } = await import("../services/upcomingFeeding.ts");
 const { default: HomeScreen } = await import("../app/(tabs)/index.tsx");
 const { default: BowlsScreen } = await import("../app/(tabs)/bowls.tsx");
 const { default: ScheduleScreen, SimulatorScheduleScreen } = await import("../app/(tabs)/schedule.tsx");
@@ -137,6 +148,7 @@ test("manual feeding is gated by simulator capability and records one confirmed 
   await Promise.all([app.read().runManualFeed(3), app.read().runManualFeed(3)]);
   assert.equal(starts, 1);
   assert.equal(app.read().manualFeed.pending, false);
+  assert.equal(app.read().manualFeed.phase, "completed");
   const [event, extra] = await loadHistoryEvents();
   assert.equal(extra, undefined);
   assert.deepEqual([event.eventType, event.bowlId, event.status], ["simulated_feeding", 3, "success"]);
@@ -163,14 +175,25 @@ test("an ambiguous feed is checked by GET and a mismatched reply cannot create h
   await app.read().refreshStatus();
   await app.read().runManualFeed(2);
   assert.equal(app.read().manualFeed.pending, true);
+  assert.equal(app.read().manualFeed.phase, "unconfirmed");
   assert.deepEqual(await loadHistoryEvents(), []);
+  const bowls = mountScreen(BowlsScreen, app.read);
+  const check = findNode(bowls.read(), (node) => node.type === "Pressable" && screenText(node).includes("Check feed result"));
+  assert(check);
+  assert(screenText(bowls.read()).includes("Feeding unconfirmed"));
   await app.read().runManualFeed(1);
-  await app.read().runManualFeed();
+  check.props.onPress();
+  await setImmediate();
   assert.equal(starts, 1);
   assert.equal(lookups, 1);
   assert.equal(app.read().manualFeed.pending, false);
   const [event] = await loadHistoryEvents();
   assert.deepEqual([event.bowlId, event.status], [2, "warning"]);
+  assert.equal(event.feedOutcome, "failed");
+  const history = mountScreen(HistoryScreen, app.read);
+  const labels = screenText(history.read());
+  assert(labels.includes("Feeding failed"));
+  assert(labels.includes("Heating failed."));
 });
 
 function findNode(node, predicate) {
@@ -191,17 +214,38 @@ test("simulator bowl actions share a wrapping row and connection labels identify
   const card = findNode(bowls.read(), (node) => node.props?.bowlId === 1 && typeof node.type === "function");
   const actions = findNode(card.type(card.props), (node) => node.props?.style?.flexWrap === "wrap");
   assert.ok(actions, "Scan and Feed need a shared wrapping action row");
-  assert.deepEqual(screenText(actions), ["Scan Bowl 1", "Feed Bowl 1"]);
-  assert(!screenText(bowls.read()).includes("Bowls"));
-  const home = mountScreen(HomeScreen, app.read);
-  const labels = screenText(home.read());
-  assert(labels.includes("Simulator API"));
-  assert(labels.includes("Simulated controller link"));
-  assert(!labels.includes("Raspberry Pi"));
+  assert.deepEqual(screenText(actions), ["Scan", "Feed"]);
+  assert.equal(screenText(bowls.read()).filter((label) => label === "Bowls").length, 1);
+  const settings = mountScreen(SettingsScreen, app.read);
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
+  assert(screenText(settings.read()).includes("Simulator API"));
+  assert(screenText(diagnostics.read()).includes("Simulated controller link"));
+  assert(!screenText(diagnostics.read()).includes("Raspberry Pi"));
   status = legacyStatus;
   await app.read().refreshStatus();
-  assert(screenText(home.read()).includes("STM32 board link"));
-  assert(screenText(home.read()).includes("Raspberry Pi"));
+  assert(screenText(settings.read()).includes("Feeder API"));
+  assert(screenText(diagnostics.read()).includes("STM32 board link"));
+  assert(screenText(diagnostics.read()).includes("Raspberry Pi"));
+});
+
+test("an empty saved bowl disables Feed while keeping Scan available after a refill", async (t) => {
+  mockPi(t, { status: () => ({ ...legacyStatus, manual_feeding: "simulator", food_detection: "simulator" }) });
+  const app = await startApp();
+  await app.read().refreshStatus();
+  const context = () => ({
+    ...app.read(), bowlResults: { 1: {
+      capturedAt: "2026-12-20T15:00:00Z",
+      analysis: { foodClass: "empty_bowl", confidence: "high", uncertain: false },
+    }, 2: null, 3: null },
+  });
+  const screen = mountScreen(BowlsScreen, context);
+  const card = findNode(screen.read(), (node) => node.props?.bowlId === 1 && typeof node.type === "function");
+  const rendered = card.type(card.props);
+  const feed = findNode(rendered, (node) => node.props?.accessibilityLabel?.startsWith("Simulate feeding from Bowl 1"));
+  const scan = findNode(rendered, (node) => node.props?.accessibilityLabel === "Scan Bowl 1");
+  assert.equal(feed.props.disabled, true);
+  assert.match(feed.props.accessibilityLabel, /Rescan after refilling/);
+  assert.equal(scan.props.disabled, false);
 });
 
 test("the simulator schedule screen creates, edits, disables, and deletes wireless schedules", async (t) => {
@@ -229,13 +273,11 @@ test("the simulator schedule screen creates, edits, disables, and deletes wirele
   await app.read().refreshStatus();
   assert.equal(route.read().type, SimulatorScheduleScreen);
 
-  const screen = mountScreen(SimulatorScheduleScreen);
+  const screen = mountScreen(SimulatorScheduleScreen, app.read);
   screen.focus();
   await setImmediate();
   assert.match(JSON.stringify(screen.read()), /America\/Toronto/);
-  const timeField = findNode(screen.read(), (node) => node.type === "TextInput");
-  assert.equal(timeField.props.placeholderTextColor, "#4b5563");
-  assert(!screenText(screen.read()).includes("Schedule"));
+  assert.equal(screenText(screen.read()).filter((label) => label === "Schedule").length, 1);
   const press = async (label) => {
     const button = findNode(screen.read(), (node) => node.type === "Pressable" && node.props.children.props.children === label);
     assert.ok(button, label);
@@ -243,15 +285,25 @@ test("the simulator schedule screen creates, edits, disables, and deletes wirele
     await setImmediate();
   };
   const typeTime = (text) => findNode(screen.read(), (node) => node.type === "TextInput").props.onChangeText(text);
+  await press("＋ Add schedule");
+  assert.equal(findNode(screen.read(), (node) => node.type === "TextInput").props.placeholderTextColor, "#4b5563");
   await press("Save schedule");
   assert.match(JSON.stringify(screen.read()), /24-hour HH:MM/);
-  typeTime("08:15");
+  await press("Pick time");
+  const picker = findNode(screen.read(), (node) => node.type === "DateTimePicker");
+  assert.equal(picker.props.timeZoneName, "UTC");
+  picker.props.onValueChange({}, new Date("2000-01-01T08:15:00Z"));
+  await press("Done picking time");
+  assert.equal(findNode(screen.read(), (node) => node.type === "TextInput").props.value, "08:15");
   await press("Save schedule");
   assert.match(JSON.stringify(screen.read()), /Schedule created/);
-  await press("Edit");
+  const edit = () => findNode(screen.read(), (node) => node.props?.accessibilityLabel?.startsWith("Edit Bowl"));
+  edit().props.onPress();
   typeTime("09:40");
   await press("Save schedule");
-  await press("Disable");
+  findNode(screen.read(), (node) => node.type === "Switch").props.onValueChange(false);
+  await setImmediate();
+  edit().props.onPress();
   await press("Delete");
   assert.match(JSON.stringify(screen.read()), /No simulated schedules yet/);
   assert.deepEqual(calls.slice(1), [
@@ -261,6 +313,53 @@ test("the simulator schedule screen creates, edits, disables, and deletes wirele
     { method: "DELETE", path: "/simulator/schedules/1", body: undefined },
   ]);
   assert.equal(await storage.getItem(scheduleKey), null);
+});
+
+test("next feeding follows simulator time, skips disabled or already-served schedules, and rolls into tomorrow", () => {
+  const schedules = [
+    { id: 1, bowl_id: 1, time: "12:00", enabled: false },
+    { id: 2, bowl_id: 3, time: "13:00", enabled: true },
+    { id: 3, bowl_id: 2, time: "14:30", enabled: true },
+  ];
+  const now = Date.parse("2026-12-20T17:30:00Z");
+  const snapshot = { timezone: "America/Toronto", schedules, runs: [] };
+  assert.deepEqual(nextFeeding(snapshot, now), { bowlId: 3, time: "1:00 PM", day: "Today" });
+  snapshot.runs = [{ schedule_id: 2, day: "2026-12-20" }];
+  assert.deepEqual(nextFeeding(snapshot, now), { bowlId: 2, time: "2:30 PM", day: "Today" });
+  assert.deepEqual(nextFeeding(snapshot, now + 3 * 3600_000), { bowlId: 3, time: "1:00 PM", day: "Tomorrow" });
+  assert.equal(nextFeeding({ ...snapshot, schedules: [schedules[0]] }, now), null);
+  assert.equal(nextFeeding({ ...snapshot, timezone: "bad-zone" }, now), null);
+});
+
+test("Home uses API schedules, links to Bowls and Diagnostics, and leaves recovery on Diagnostics", async (t) => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-20T17:00:00Z"));
+  let status = { ...legacyStatus, scheduled_feeding: "simulator", hardware: freshHardware };
+  mockPi(t, { status: () => {
+    if (status instanceof Error) throw status;
+    return status;
+  }, schedules: async () => Response.json({
+    timezone: "America/Toronto", runs: [], schedules: [{ id: 7, bowl_id: 3, time: "16:17", enabled: true }],
+  }) });
+  const app = await startApp();
+  await app.read().refreshStatus();
+  const home = mountScreen(HomeScreen, app.read);
+  home.focus();
+  t.after(() => { home.blur(); routes.length = 0; });
+  await setImmediate();
+  const text = screenText(home.read());
+  assert(text.includes("4:17 PM"));
+  assert(text.includes("Today · Bowl 3"));
+  assert(!text.includes("Hardware · NTC"));
+  findNode(home.read(), (node) => node.props?.accessibilityLabel === "View all bowls").props.onPress();
+  findNode(home.read(), (node) => node.props?.accessibilityLabel === "View feeding schedule").props.onPress();
+  findNode(home.read(), (node) => node.type === "Pressable" &&
+    screenText(node).includes("Hardware diagnostics")).props.onPress();
+  findNode(mountScreen(SettingsScreen, app.read).read(), (node) => node.type === "Pressable" &&
+    screenText(node).includes("Hardware diagnostics")).props.onPress();
+  assert.deepEqual(routes, ["/bowls", "/schedule", "/diagnostics", { pathname: "/diagnostics", params: { from: "settings" } }]);
+  status = new Error("offline");
+  await app.read().refreshStatus();
+  assert(!screenText(home.read()).includes("4:17 PM"));
 });
 
 test("history displays server-side scheduled outcomes without duplicating device history", async (t) => {
@@ -274,8 +373,10 @@ test("history displays server-side scheduled outcomes without duplicating device
   history.focus();
   await setImmediate();
   const node = findNode(history.read(), (entry) => entry.props?.event?.eventType === "scheduled_feeding");
-  assert(!screenText(history.read()).includes("History"));
+  assert.equal(screenText(history.read()).filter((label) => label === "History").length, 1);
   assert.equal(node.props.event.status, "warning");
+  assert.equal(node.props.event.feedOutcome, "unconfirmed");
+  assert(screenText(node).includes("Feeding unconfirmed"));
   assert.equal(node.props.event.bowlId, 2);
   assert.deepEqual(await loadHistoryEvents(), []);
 });
@@ -354,7 +455,7 @@ test("refresh recovers a saved scan after a lost response and clears results aft
   const screen = mountScreen(BowlsScreen, () => app.read());
   await app.read().scanAllSimulatorBowls();
   const refresh = () => findNode(screen.read(), (node) =>
-    node.type === "Pressable" && node.props.children.props.children === "Refresh saved results").props.onPress();
+    node.type === "Pressable" && node.props.children.props.children === "Refresh results").props.onPress();
   await refresh();
   assert.equal(app.read().bowlResults[3].detectionId, "recovered");
   assert.equal(postCount, 1);
@@ -407,7 +508,7 @@ function screenText(node) {
   return screenText(typeof node.type === "function" ? node.type(node.props) : node.props.children);
 }
 
-test("Home consolidates active simulator faults and confirms guarded recovery without starting a feed", async (t) => {
+test("Diagnostics consolidates active simulator faults and confirms guarded recovery without starting a feed", async (t) => {
   let status = { ...legacyStatus, fault_monitor: { active: ["actuator_jammed", "sensor_missing"], observed: true, can_recover: true } };
   let attempts = 0;
   const http = mockPi(t, { status: () => status, recovery: async (init) => {
@@ -418,83 +519,85 @@ test("Home consolidates active simulator faults and confirms guarded recovery wi
     return Response.json({ outcome: "recovered" });
   } });
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
   await app.read().refreshStatus();
-  const recover = () => findNode(home.read(), (node) => node.type === "Pressable" &&
-    node.props.children.props.children === "Recover simulated feeder");
-  assert(screenText(home.read()).includes("A temperature sensor is unavailable"));
+  const home = mountScreen(HomeScreen, app.read);
   assert(screenText(home.read()).some((label) => label.includes("lift jammed")));
+  assert(!screenText(home.read()).includes("Recover simulated feeder"));
+  const recover = () => findNode(diagnostics.read(), (node) => node.type === "Pressable" &&
+    node.props.children.props.children === "Recover simulated feeder");
+  assert(screenText(diagnostics.read()).includes("A temperature sensor is unavailable"));
+  assert(screenText(diagnostics.read()).some((label) => label.includes("lift jammed")));
   recover().props.onPress();
   await setImmediate();
-  assert(screenText(home.read()).includes("The simulated heater must cool before recovery."));
+  assert(screenText(diagnostics.read()).includes("The simulated heater must cool before recovery."));
   recover().props.onPress();
   await setImmediate();
-  assert(screenText(home.read()).includes("No active simulator faults."));
-  assert(screenText(home.read()).some((label) => label.includes("Recovery confirmed")));
+  assert(screenText(diagnostics.read()).includes("No active faults"));
+  assert(screenText(diagnostics.read()).some((label) => label.includes("Recovery confirmed")));
   assert.equal(recover(), undefined);
   assert.equal(attempts, 2);
   assert(!http.mock.calls.some(({ arguments: [url] }) => new URL(url).pathname.includes("manual-feed")));
 });
 
-test("Home labels cached faults as last reported and hides recovery when the Pi is unreachable", async (t) => {
+test("Diagnostics labels cached faults as last reported and hides recovery when the Pi is unreachable", async (t) => {
   let response = { ...legacyStatus, fault_monitor: { active: ["overheat"], last_reported: [], observed: true, can_recover: true } };
   mockPi(t, { status: () => {
     if (response instanceof Error) throw response;
     return response;
   } });
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
   await app.read().refreshStatus();
-  assert(screenText(home.read()).includes("Recover simulated feeder"));
+  assert(screenText(diagnostics.read()).includes("Recover simulated feeder"));
   response = { ...legacyStatus, fault_monitor: { active: ["communication_lost"], last_reported: ["overheat"],
     observed: false, can_recover: false } };
   await app.read().refreshStatus();
-  let labels = screenText(home.read());
+  let labels = screenText(diagnostics.read());
   assert(labels.includes("Some controller diagnostics are unavailable."));
-  assert(labels.includes("Last reported: "));
-  assert(labels.includes("Simulated surface overheat. Heating cut off."));
+  assert(labels.join("").includes("Last reported: Simulated surface overheat. Heating cut off."));
   assert(!labels.includes("Recover simulated feeder"));
   response = new Error("offline");
   await app.read().refreshStatus();
-  labels = screenText(home.read());
-  assert(labels.includes("Current fault status is unavailable. Showing last reported faults."));
-  assert(labels.includes("Simulated surface overheat. Heating cut off."));
+  labels = screenText(diagnostics.read());
+  assert(labels.includes("Current fault status is unavailable"));
+  assert(labels.join("").includes("Last reported: Simulated surface overheat. Heating cut off."));
   assert(!labels.includes("Recover simulated feeder"));
 });
 
-test("Home reports wall charging, battery backup and depletion, then restored power", async (t) => {
+test("Diagnostics reports wall charging, battery backup and depletion, then restored power", async (t) => {
   let hardware = freshHardware;
   mockPi(t, { status: () => ({ ...legacyStatus, hardware }) });
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
   const show = async (fields, boardLink = "online") => {
     hardware = { ...freshHardware, board_link: boardLink, power: {
       source: "simulator", state: "fresh", sample_age_ms: 0, ...fields,
     } };
     await app.read().refreshStatus();
-    return screenText(home.read());
+    return screenText(diagnostics.read());
   };
 
   await app.read().refreshStatus();
-  assert(!screenText(home.read()).includes("Simulated power monitoring"));
+  assert(!screenText(diagnostics.read()).includes("Simulated power monitoring"));
   let labels = await show({ power_source: "wall", battery_percent: 80, charge_state: "charging" });
-  assert(labels.includes("Wall adapter") && labels.includes("80%") && labels.includes("Charging"));
+  assert(labels.includes("Wall adapter · 80% · Charging"));
   labels = await show({ power_source: "battery", battery_percent: 19, charge_state: "discharging" });
-  assert(labels.includes("Backup battery") && labels.includes("Discharging") && labels.includes("Backup battery is low."));
+  assert(labels.includes("Backup battery · 19% · Discharging") && labels.includes("Backup battery is low."));
   labels = await show({ power_source: "offline", battery_percent: 0, charge_state: "depleted" }, "unreachable");
-  assert(labels.includes("0%") && labels.includes("No feeder power") && labels.includes("Depleted"));
+  assert(labels.includes("No feeder power · 0% · Depleted"));
   assert(labels.includes("Reachable") && labels.includes("Unreachable"));
   labels = await show({ power_source: "wall", battery_percent: 100, charge_state: "full" });
-  assert(labels.includes("Wall adapter") && labels.includes("100%") && labels.includes("Full") && labels.includes("Online"));
+  assert(labels.includes("Wall adapter · 100% · Full") && labels.includes("Online"));
   labels = await show({ power_source: "wall", battery_percent: null, charge_state: "unknown" });
-  assert(labels.includes("Wall adapter") && labels.includes("Battery monitor unavailable."));
+  assert(labels.includes("Wall adapter · Not available · Unknown") && labels.includes("Battery monitor unavailable."));
   labels = await show({ power_source: "battery", battery_percent: 18, charge_state: "discharging", sample_age_ms: 6000 });
-  assert(labels.includes("18% (stale)") && !labels.includes("Backup battery is low."));
+  assert(labels.includes("Unknown · 18% (stale) · Unknown") && !labels.includes("Backup battery is low."));
   labels = await show({ power_source: "battery", battery_percent: 101, charge_state: "discharging" });
   assert(!labels.includes("101%") && !labels.includes("Simulated power monitoring"));
 });
 
-test("Home distinguishes simulated surface temperatures, sensor loss, cutoff, and stale data", async (t) => {
+test("Diagnostics distinguishes simulated surface temperatures, sensor loss, cutoff, and stale data", async (t) => {
   let now = 1000;
   let interval;
   const temperatures = {
@@ -513,11 +616,11 @@ test("Home distinguishes simulated surface temperatures, sensor loss, cutoff, an
   mockPi(t, { status: () => ({ ...legacyStatus, hardware }) });
 
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
-  t.after(() => home.blur());
-  home.focus();
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
+  t.after(() => diagnostics.blur());
+  diagnostics.focus();
   await setImmediate();
-  let labels = screenText(home.read());
+  let labels = screenText(diagnostics.read());
   const cooling2 = labels.indexOf("Cooling 2 food surface (IR)");
   assert.equal(labels[cooling2 + 1], "Not available");
   assert(labels.includes("31 °C (fresh)"));
@@ -528,16 +631,16 @@ test("Home distinguishes simulated surface temperatures, sensor loss, cutoff, an
     temperatures: { ...temperatures, accessible_surface: { celsius: 43, state: "fresh" } } };
   hardware = { ...freshHardware, thermal };
   await app.read().refreshStatus();
-  labels = screenText(home.read());
+  labels = screenText(diagnostics.read());
   assert(labels.includes("Simulated surface overheat. Heating cut off."));
-  assert(labels.includes("Cut off"));
+  assert(labels.includes("Cut off / Holding"));
   assert(labels.includes("43 °C (fresh)"));
 
   hardware = { ...freshHardware, board_link: "unreachable", sample_age_ms: 6000, thermal };
   now += 6000;
   interval();
   await setImmediate();
-  labels = screenText(home.read());
+  labels = screenText(diagnostics.read());
   assert(labels.includes("Reachable"));
   assert(labels.includes("Unreachable"));
   assert(labels.includes("Current thermal status unavailable"));
@@ -561,7 +664,7 @@ test("malformed or non-simulator thermal metadata cannot replace legacy NTC read
   assert.deepEqual(hardware.temperatures, freshHardware.temperatures);
 });
 
-test("Home polls while active, ages cached temperatures, and keeps the Pi and board states distinct", async (t) => {
+test("Diagnostics polls while active, ages cached temperatures, and keeps the Pi and board states distinct", async (t) => {
   let now = 1000;
   let calls = 0;
   let interval;
@@ -582,14 +685,14 @@ test("Home polls while active, ages cached temperatures, and keeps the Pi and bo
   }});
 
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
-  t.after(() => { home.blur(); AppState.change("active"); });
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
+  t.after(() => { diagnostics.blur(); AppState.change("active"); });
   assert.equal(calls, 0);
-  home.focus();
+  diagnostics.focus();
   await setImmediate();
-  let labels = screenText(home.read());
+  let labels = screenText(diagnostics.read());
   assert(labels.includes("31 °C (fresh)"));
-  assert(labels.includes("0 °C (fresh)"));
+  assert(labels.some((label) => label.includes("0 °C (fresh)")));
   assert(labels.includes("Reachable"));
   assert(labels.includes("Online"));
 
@@ -599,12 +702,12 @@ test("Home polls while active, ages cached temperatures, and keeps the Pi and bo
   await app.read().refreshStatus();
   assert.equal(calls, 2);
   assert.equal(app.read().isStatusLoading, true);
-  assert(screenText(home.read()).includes("31 °C (stale)"));
+  assert(screenText(diagnostics.read()).includes("31 °C (stale)"));
 
   pending.resolve({ ...legacyStatus, hardware: { ...freshHardware, board_link: "unreachable" } });
   await setImmediate();
   assert.equal(app.read().isStatusLoading, false);
-  labels = screenText(home.read());
+  labels = screenText(diagnostics.read());
   assert(labels.includes("Reachable"));
   assert(labels.includes("Unreachable"));
   assert(labels.includes("31 °C (stale)"));
@@ -616,7 +719,7 @@ test("Home polls while active, ages cached temperatures, and keeps the Pi and bo
   AppState.change("active");
   await setImmediate();
   assert.equal(calls, 3);
-  labels = screenText(home.read());
+  labels = screenText(diagnostics.read());
   assert(labels.includes("Unreachable"));
   assert(labels.includes("Unknown (API unreachable)"));
   assert(labels.includes("31 °C (stale)"));
@@ -626,29 +729,26 @@ test("Home polls while active, ages cached temperatures, and keeps the Pi and bo
   interval();
   await setImmediate();
   assert.equal(calls, 4);
-  assert(screenText(home.read()).includes("31 °C (fresh)"));
+  assert(screenText(diagnostics.read()).includes("31 °C (fresh)"));
 
-  home.blur();
+  diagnostics.blur();
   assert.equal(interval, undefined);
   AppState.change("background");
   AppState.change("active");
   assert.equal(calls, 4);
 });
 
-test("Home keeps legacy sensors unavailable and treats a slow status response as stale", async (t) => {
+test("Diagnostics keeps legacy sensors unavailable and treats a slow status response as stale", async (t) => {
   let now = 1000;
   let response = legacyStatus;
   t.mock.method(Date, "now", () => now);
   mockPi(t, { status: () => response });
   const app = await startApp();
-  const home = mountScreen(HomeScreen, app.read);
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
   await app.read().refreshStatus();
-  const legacyLabels = screenText(home.read());
-  for (const channel of ["Heater", "Cooler 1", "Cooler 2"]) {
-    const labelIndex = legacyLabels.indexOf(`${channel} NTC temperature`);
-    assert(labelIndex >= 0);
-    assert.equal(legacyLabels[labelIndex + 1], "Not available");
-  }
+  const legacyLabels = screenText(diagnostics.read());
+  assert.equal(legacyLabels[legacyLabels.indexOf("Heater NTC temperature") + 1], "Not available");
+  assert.equal(legacyLabels[legacyLabels.indexOf("Coolers 1 / 2") + 1], "Not available / Not available");
 
   const delayed = Promise.withResolvers();
   response = delayed.promise;
@@ -656,7 +756,7 @@ test("Home keeps legacy sensors unavailable and treats a slow status response as
   now += 6000;
   delayed.resolve({ ...legacyStatus, hardware: freshHardware });
   await check;
-  const delayedLabels = screenText(home.read());
+  const delayedLabels = screenText(diagnostics.read());
   assert(delayedLabels.includes("Reachable"));
   assert(delayedLabels.includes("31 °C (stale)"));
   assert(!delayedLabels.includes("31 °C (fresh)"));

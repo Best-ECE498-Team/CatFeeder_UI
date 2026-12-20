@@ -109,8 +109,20 @@ Windows verified the isolated simulator API and both Expo Go manifests and bundl
 
 Phone feedback fixes are in the active Metro bundles. Each bowl card places Scan and Feed in a wrapping action row. Schedule uses a darker time placeholder, each tab has one screen heading, and History uses a clock icon. Home and Settings identify the simulator API and Home labels the simulated controller link separately. All 27 UI tests and TypeScript passed, and Windows fetched the updated Android and iOS Expo Go bundles. Recheck the layout on the phone, including enlarged system text. No backend or firmware changes were made for these fixes.
 
+### Milestone 2.9 · Figma UI redesign
+
+Home, Bowls, Schedule, History, Settings, and Diagnostics now follow the [Figma design](https://www.figma.com/design/opoOv272Yjv3MP9Xn17fxz). The original Figma icons and cat illustration are bundled locally. The five tabs remain visible, and Home and Settings open Diagnostics with a return link to the originating tab.
+
+Home shows upcoming simulator schedules, saved bowl results, compact telemetry, and active or last-reported faults. Diagnostics displays sensor freshness, power, controller and API connectivity, and guarded simulator recovery. The UI shows saved scan times and recorded scan and feed outcomes. Current tray position and power and schedule-edit history require additional API fields. Bowls retains scan, refresh, feed, and pending-feed checks. A confirmed empty saved result disables Feed until a subsequent scan updates it. Schedule retains the existing local demo flow and simulator CRUD. The live Pi backend and firmware were untouched.
+
+All 30 UI regression tests passed. TypeScript and Android and iOS Expo exports passed after reinstalling from the project lockfile. Local browser verification used read-only API fixtures. It exercised all six screens at a 390 px viewport, checked the five main tabs for horizontal overflow at 320 px, and verified both Diagnostics entry and return paths. The 34 bundled SVG files were checked against their source references. Expo Go phone checks and physical testing remain pending.
+
+The 2.9 polish aligns the six page headings and simulator badges. Home’s **Next feeding** control opens Schedule. The schedule editor offers a native time picker in Expo Go and keeps direct HH:MM entry. The selected clock time is saved in the schedule’s displayed time zone, regardless of the phone’s time zone. Bowls shows feeding progress and outcomes beside the selected bowl. **Check feed result** still retrieves the original request. History separates the outcome title, time, and details, including previously saved feed messages.
+
+Release verification passed all 30 UI regressions, TypeScript, and Android and iOS Expo exports. Read-only HTTP checks passed against the isolated simulator for status, schedules, and saved detections. Milestone 2.9 builds on the simulator backend already merged into `main` in [PR #6](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/6). On the phone, reload Expo Go, open Schedule from Home, and check that a time chosen in **Pick time** matches the saved schedule. Then try a simulator feed and compare the bowl’s outcome and the History entry. Native picker interaction and physical testing remain pending.
+
 ### Other pending work
 
-1. Review the local simulator branch and its Pi-side source copies before publishing it.
+1. Review the Pi-side source copies against the merged simulator branch before a deployment.
 2. Confirm the actual Pi UART device and service configuration, the matching STM32 firmware, and sensor validity. Then compare a phone reading with the STM32 diagnostic value and verify board-disconnect behavior while the Pi and camera remain available. [Telemetry plan](docs/plans/temperature-telemetry.md)
 3. Resolve responsibility for Supabase synchronization and real scheduled feeding before implementing those flows. [PawPlate milestones](docs/plans/pawplate-milestones.md)

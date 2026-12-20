@@ -12,11 +12,12 @@ export function mountScreen(Screen, getContext) {
 }
 
 function mount(Component, getContext) {
-  const render = { slots: [], effects: [], index: 0, getContext };
-  let blur;
+  const render = { slots: [], effects: [], focusEffects: [], index: 0, getContext };
+  let blur = [];
 
   function read() {
     render.index = 0;
+    render.focusEffects = [];
     const previousRender = currentRender;
     currentRender = render;
     try {
@@ -30,8 +31,8 @@ function mount(Component, getContext) {
   for (const effect of render.effects) effect();
   return {
     read,
-    focus() { blur = render.focusEffect?.(); },
-    blur() { blur?.(); },
+    focus() { blur = render.focusEffects.map((effect) => effect()); },
+    blur() { blur.forEach((cleanup) => cleanup?.()); blur = []; },
   };
 }
 
@@ -65,7 +66,7 @@ export const useCallback = (callback) => callback;
 export const createContext = () => ({ Provider: "PawPlateContextProvider" });
 export const useContext = () => currentRender.getContext?.();
 export function useFocusEffect(effect) {
-  currentRender.focusEffect = effect;
+  currentRender.focusEffects.push(effect);
 }
 
 const appStateListeners = new Set();
