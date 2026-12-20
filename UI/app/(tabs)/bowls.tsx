@@ -1,3 +1,5 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState, type ReactNode } from "react";
 import {
   ActivityIndicator,
   Pressable,
@@ -18,26 +20,77 @@ import { usePawPlate } from "../../state/PawPlateContext";
 const BOWL_IDS: BowlId[] = [1, 2, 3];
 
 export default function BowlsScreen() {
-  const { bowlResults, bowlErrors, scanningBowlId, scanBowl } = usePawPlate();
+  const {
+    bowlResults, bowlErrors, scanningBowlId, scanBowl, status, connectionState,
+    refreshStatus, manualFeed, isFeeding, runManualFeed,
+    scanAllSimulatorBowls, isScanningAll, refreshSimulatorDetections,
+  } = usePawPlate();
+  const simulator = status?.manual_feeding === "simulator";
+  const integratedDetection = status?.food_detection === "simulator";
+  const scanBusy = scanningBowlId !== null || isScanningAll || isFeeding;
+  const feedDisabled = scanBusy || manualFeed?.pending || connectionState !== "connected";
+  const [refreshMessage, setRefreshMessage] = useState("");
+
+  useFocusEffect(useCallback(() => { void refreshStatus("poll"); }, [refreshStatus]));
+  useFocusEffect(useCallback(() => {
+    if (integratedDetection) void refreshSimulatorDetections();
+  }, [integratedDetection, refreshSimulatorDetections]));
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Bowls</Text>
       <Text style={styles.text}>
-        Scan each manually positioned bowl with the PawPlate camera.
+        {integratedDetection ? "Scan or feed from the simulated bowls." : simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}
       </Text>
 
-      {BOWL_IDS.map((bowlId) => (
-        <BowlScanCard
-          key={bowlId}
-          bowlId={bowlId}
-          detection={bowlResults[bowlId]}
-          errorMessage={bowlErrors[bowlId]}
-          isAnyScanRunning={scanningBowlId !== null}
-          isScanning={scanningBowlId === bowlId}
-          onScan={scanBowl}
-        />
-      ))}
+      {integratedDetection ? (
+        <View style={styles.card}>
+          <Pressable accessibilityRole="button" style={[styles.scanButton, scanBusy && styles.buttonDisabled]}
+            disabled={scanBusy} onPress={() => { setRefreshMessage(""); void scanAllSimulatorBowls(); }}>
+            <Text accessibilityLiveRegion="polite" style={styles.scanButtonText}>
+              {isScanningAll ? "Scanning all bowls…" : "Scan all bowls"}
+            </Text>
+          </Pressable>
+          <Pressable accessibilityRole="button" style={styles.retryButton} onPress={async () => {
+            setRefreshMessage(await refreshSimulatorDetections() ? "Saved bowl results refreshed." : "Could not refresh saved bowl results.");
+          }}>
+            <Text style={styles.retryButtonText}>Refresh saved results</Text>
+          </Pressable>
+          {refreshMessage ? <Text accessibilityLiveRegion="polite" style={styles.mutedText}>{refreshMessage}</Text> : null}
+        </View>
+      ) : null}
+
+      {manualFeed ? (
+        <View style={styles.card}>
+          <Text accessibilityLiveRegion="polite" style={styles.text}>
+            Bowl {manualFeed.bowlId} · {manualFeed.message}
+          </Text>
+          {manualFeed.pending && !isFeeding ? (
+            <Pressable accessibilityRole="button" onPress={() => void runManualFeed()} style={styles.retryButton}>
+              <Text style={styles.retryButtonText}>Check feed result</Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
+
+      {BOWL_IDS.map((bowlId) => {
+        const feed = simulator ? (
+          <Pressable accessibilityRole="button" accessibilityLabel={`Simulate feeding from Bowl ${bowlId}`}
+            accessibilityState={{ disabled: Boolean(feedDisabled) }} disabled={feedDisabled}
+            onPress={() => void runManualFeed(bowlId)} style={[styles.scanButton, feedDisabled && styles.buttonDisabled]}>
+            <Text style={styles.scanButtonText}>{`Feed Bowl ${bowlId}`}</Text>
+          </Pressable>
+        ) : null;
+        if (!simulator || integratedDetection) return (
+          <BowlScanCard key={bowlId} bowlId={bowlId} detection={bowlResults[bowlId]} errorMessage={bowlErrors[bowlId]}
+            isAnyScanRunning={scanBusy} isScanning={scanningBowlId === bowlId} onScan={scanBowl} feed={feed} />
+        );
+        return (
+          <View key={bowlId} style={styles.card}>
+            <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
+            <View style={styles.bowlActions}>{feed}</View>
+          </View>
+        );
+      })}
     </ScrollView>
   );
 }
@@ -49,6 +102,7 @@ function BowlScanCard({
   isAnyScanRunning,
   isScanning,
   onScan,
+  feed,
 }: {
   bowlId: BowlId;
   detection: FoodDetectionResponse | null;
@@ -56,11 +110,12 @@ function BowlScanCard({
   isAnyScanRunning: boolean;
   isScanning: boolean;
   onScan: (bowlId: BowlId) => void;
+  feed?: ReactNode;
 }) {
   return (
     <View style={styles.card}>
-      <View style={styles.cardHeader}>
-        <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
+      <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
+      <View style={styles.bowlActions}>
         <Pressable
           accessibilityRole="button"
           style={({ pressed }) => [
@@ -75,6 +130,7 @@ function BowlScanCard({
             {isScanning ? "Scanning..." : `Scan Bowl ${bowlId}`}
           </Text>
         </Pressable>
+        {feed}
       </View>
 
       {isScanning ? (
@@ -160,11 +216,6 @@ const styles = StyleSheet.create({
     backgroundColor: "#ffffff",
     gap: 20,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#1f2937",
-  },
   text: {
     fontSize: 16,
     lineHeight: 24,
@@ -177,19 +228,21 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     backgroundColor: "#f9fafb",
   },
-  cardHeader: {
+  bowlActions: {
+    marginTop: 10,
     flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: 12,
+    flexWrap: "wrap",
+    gap: 8,
   },
   cardTitle: {
-    flex: 1,
     fontSize: 18,
     fontWeight: "800",
     color: "#1f2937",
   },
   scanButton: {
+    minHeight: 44,
+    maxWidth: "100%",
+    justifyContent: "center",
     paddingVertical: 9,
     paddingHorizontal: 12,
     borderRadius: 8,

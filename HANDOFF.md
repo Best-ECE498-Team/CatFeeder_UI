@@ -1,0 +1,116 @@
+# PawPlate handoff
+
+State checked December 19, 2026.
+
+## Repositories and deployment
+
+| Component | Location | Current state |
+| --- | --- | --- |
+| Expo mobile app and Pi simulator candidate | `E:\git\CatFeeder_UI`, app in `UI/` | `20261215-Adding_Hardware_Simulator` is based on `15cb65b`. The local `backend/` candidate contains the Pi scan and telemetry sources plus the simulated positioning adapter and tests. The cached `origin/main` is `15cb65b` and local `main` is `b0737a2`. |
+| STM32 firmware | `E:\git\CatFeeder_Firmware` (`../CatFeeder_Firmware`) | `main` at `58b3ac8`, clean. Treat this repository as a read-only hardware dependency. |
+| Raspberry Pi backend | `pawplate@PawPlate.local`, project in `~/PawPlate`, FastAPI sources in `~/PawPlate/backend` | SSH, live `GET /status`, and OpenAPI were verified on port 8000. Live status omitted hardware telemetry. The Pi project has no working Git checkout. The simulator candidate was tested in a disposable directory without changing the live backend. |
+
+[UI repository](https://github.com/Best-ECE498-Team/CatFeeder_UI) · [Firmware repository](https://github.com/Best-ECE498-Team/CatFeeder_Firmware)
+
+## SSH and backend delegation
+
+Use Windows OpenSSH with the configured `PawPlate.local` host and the existing `pawplate_ed25519` identity in the Windows SSH agent. The identity name is a reference to local configuration. Key contents and credentials are managed separately.
+
+```powershell
+ssh -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -i (Join-Path $env:USERPROFILE '.ssh/pawplate_ed25519') pawplate@PawPlate.local
+```
+
+From the UI repository root, delegate read-only inspection through the existing wrapper. It runs the Pi’s installed Codex CLI in `~/PawPlate` with a read-only sandbox and ephemeral sessions, and returns JSON lines. Get explicit user approval for the intended change and affected paths before any remote code edit. Use a separate approved operation for writes. [Project instructions](AGENTS.md) · [Pi delegation script](scripts/delegate-pi.py)
+
+```powershell
+python -B scripts/delegate-pi.py 'Read backend/app.py and report the HTTP method and path for get_status.'
+```
+
+The Pi keeps checksum-verified source backups under `~/PawPlate-backups`. The pre-telemetry backup is `backend-source-20261216T015016Z-26pp8l3v`. The post-telemetry backup is `backend-telemetry-20261216T034601Z-vfdczy0e` and predates the two simulator files. Each has a `SHA256.json` manifest.
+
+## Completed work
+
+- Scan validation rejects failed and mismatched-bowl results. The app restores the latest Pi scan as a fallback and reports local storage write failures. [PR #4](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/4)
+- Home displays the three NTC temperatures as fresh, stale, or unavailable. It shows Pi reachability separately from the STM32 link and polls only while Home is in the foreground. The UI changes and telemetry docs are merged at `15cb65b`. [PR #5](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/5)
+- The Pi backend adds optional `/status.hardware` when `PAWPLATE_UART_PORT` is set. Its background worker validates UART replies and serves a cached snapshot while retaining the existing status fields. `backend/app.py`, `backend/temperature_telemetry.py`, and `backend/test_temperature_telemetry.py` live on the Pi. [Telemetry ADR](docs/adr/0001-pawplate-subsystem-communication.md)
+- The Linux pseudo-terminal simulator supports healthy temperature replies and a deterministic fault sequence with an invalid checksum, a mismatched request ID, silence, and recovery. The branch includes the gateway module needed to run the simulator tests. [Simulator](backend/simulate_telemetry.py) · [Simulator tests](backend/test_simulate_telemetry.py)
+- Milestone 2.1 is implemented for simulation. The scan positions and identifies bowls 1–3 through the simulator before capture, persists the confirmed ID, and leaves the previous successful scan intact on a positioning failure. [Positioning ADR and firmware discussion](docs/adr/0002-simulated-bowl-positioning.md)
+- Milestone 2.2 adds manual feeding for bowls 1–3 in the simulator. The Bowls tab discovers simulator support, displays the outcome, and records it in local History. If a response is lost, **Check feed result** reads the original request without starting another feed. [Manual feeding ADR and Expo Go walkthrough](docs/adr/0003-simulated-manual-feeding.md#expo-go-walkthrough)
+- Milestone 2.3 adds daily simulated schedules for bowls 1–3. The Schedule tab creates, edits, enables, disables, and deletes server-managed schedules. The server runs due feeds while the app is closed and stores outcomes for History. [Schedule decisions and configuration](docs/adr/0004-simulated-feeding-schedules.md)
+- Milestone 2.4 connects the simulator to the existing detection flow. Bowls can scan individually or in sequence and restore saved simulator results. Manual and scheduled simulated feeds check the selected bowl before serving and stop on empty, unclear, or failed scans. [Integrated food detection](docs/adr/0005-integrated-simulated-food-detection.md)
+- Milestone 2.5 adds simulated NTC and food-surface IR readings, thermal state and fault reporting, and a modeled surface-overheat cutoff. Home reuses the existing sample-age and freshness handling and displays simulated temperatures separately by sensor type. [Thermal monitoring and simulator profiles](docs/adr/0006-simulated-thermal-monitoring.md)
+- Milestone 2.6 adds simulated wall and backup power, battery percentage and charging state, loss of the battery reading, and recovery after depletion. Home shows power monitor availability separately from the board link. [Power monitoring profiles](docs/adr/0007-simulated-power-monitoring.md)
+- Milestone 2.7 consolidates simulator faults on Home. Communication, sensor, and power faults resume reporting when valid conditions return. Lift jams and overheat cutoffs require confirmed simulator recovery, and interrupted feeds keep their original outcomes. [Fault profiles and recovery](docs/adr/0008-simulated-fault-recovery.md)
+
+## Verification and limitations
+
+Milestone 2.7 passed 43 backend tests in the isolated Pi simulator and 26 UI tests. TypeScript and Android and iOS bundle exports passed. The fault matrix exercised controller dropout and reconnect, lift jam and confirmed homing, serving sensor loss and return, overheat cutoff and cooldown, and backup depletion and wall-power recovery. It verified saved-result retention, no automatic feed replay, and last-reported critical faults during incomplete diagnostics. [Fault verification commands](docs/adr/0008-simulated-fault-recovery.md#automated-verification)
+
+Milestone 2.6 passed 37 backend tests in the isolated Pi simulator and 24 UI tests. TypeScript and Android and iOS bundle exports passed. The automated loopback test observed a wall outage, backup discharge and low charge, depletion with an unreachable controller, and wall recovery through charging to full. It also verified that an interrupted feed was not repeated and that scans worked again after recovery. The BMS fault test retained wall status while reporting an unavailable battery reading. [Power verification commands](docs/adr/0007-simulated-power-monitoring.md#simulator-profiles-and-verification)
+
+Milestone 2.5 passed 33 backend tests on the isolated Pi simulator and 23 UI tests. TypeScript and Android and iOS bundle exports passed. The tests observed the warming ramp and overheat cutoff over HTTP and verified missing sensors, bad frames, stale readings, and recovery over the private PTY. The simulator refused to open the serving door after cutoff. [Thermal verification commands](docs/adr/0006-simulated-thermal-monitoring.md#simulator-profiles-and-checks)
+
+Milestone 2.4 passed 29 backend tests on the isolated Pi simulator and 21 UI tests. TypeScript and Android and iOS bundle exports passed. Coverage includes three-bowl scans, partial positioning failures, saved-result recovery after a lost response, and empty or unclear results stopping a feed. The scheduled feed integration used the real simulator PTY and checked both a completed feed and an empty-bowl skip. [Detection verification commands](docs/adr/0005-integrated-simulated-food-detection.md#automated-verification)
+
+Milestone 2.3 passed 25 backend tests in an isolated Pi directory and 18 UI tests. TypeScript and Android and iOS bundle exports also passed. The backend tests exercised wireless schedule CRUD, a due run through the actual simulator PTY, history after deletion, duplicate requests, database retry, restart reconciliation, and the repeated hour at the end of daylight saving time. [Schedule verification commands](docs/adr/0004-simulated-feeding-schedules.md#simulator-configuration)
+
+Milestone 2.2 verification passed 16 UI tests, TypeScript, and Android and iOS bundle exports. Metro served both Expo Go platform manifests and launch bundles. All 21 backend tests passed in the disposable Pi directory, including loopback HTTP feeding through the private PTY, interlocks, heat failure, UART silence, missed-reply recovery, and duplicate handling. The live Pi `/status` still returned its original fields. A physical Expo Go phone was outside this verification. [Earlier telemetry verification](docs/verification/temperature-telemetry.md)
+
+```powershell
+cd UI
+npm test
+npx tsc --noEmit
+npx expo export --platform android --platform ios
+```
+
+```bash
+cd backend
+python -B -m unittest -v test_fault_recovery test_power_monitoring test_thermal_monitoring test_integrated_detection test_feeding_schedules test_manual_feeding test_bowl_positioning test_simulate_telemetry test_temperature_telemetry
+python -B simulate_telemetry.py --positioning faults
+```
+
+For manual testing, use the printed `PAWPLATE_UART_PORT` and set `PAWPLATE_SIM_BOWL_POSITIONING=1` in a single backend worker with a dedicated pseudo-terminal and disposable `HOME`. The simulator saves results in `results-simulator/`. Manual scans still call the configured camera and classifier. The automated suite stubs both and needs Linux pseudo-terminal support plus FastAPI and HTTPX. Physical positioning, physical UART, sensor calibration, live camera behavior, and on-device iOS and Android behavior remain unverified.
+
+The simulator launcher uses a dedicated PTY and fixture images. It serves loopback on port 8001 by default. The [Expo Go walkthrough](docs/adr/0003-simulated-manual-feeding.md#expo-go-walkthrough) is available for a later phone check. The approved Pi verification uses a disposable `/tmp` candidate and leaves the live API on port 8000 and firmware untouched.
+
+## Pending work
+
+### Milestone 2.1 · Bowl positioning and identification
+
+Agree with the firmware group on movement acceptance, independently confirmed bowl identity, homing, fault handling, and timeout and retry behavior. Then implement the hardware adapter and verify physical positioning for all three bowls. Pi deployment requires separate approval for the affected paths. [Firmware discussion checklist](docs/adr/0002-simulated-bowl-positioning.md#firmware-discussion)
+
+### Milestone 2.2 · Manual feeding
+
+The simulator demonstration is ready for a physical phone smoke test. Production feeding still needs a firmware command contract, safe sensor-backed interlocks, durable request tracking, and supervised bench verification.
+
+### Milestone 2.3 · Automated feeding schedules
+
+Manual Expo Go and physical test runs are deferred. The simulator defaults to UTC and a disposable schedule database. Pass `--timezone` and a dedicated `--schedule-db` to preserve simulator schedules across restarts. Production schedule ownership, HTTPS access, and physical execution remain open.
+
+### Milestone 2.4 · Integrated food detection
+
+Manual Expo Go and physical detection tests are deferred. Bench work still needs real lighting and settling measurements, camera crop calibration, classifier validation, and confirmation that the physical feeder handles empty or unclear bowls safely.
+
+### Milestone 2.5 · Thermal monitoring
+
+Manual and physical tests are deferred. Bench work still needs a firmware sensor and fault reporting contract, calibrated comparisons of the NTC and IR sensors, and physical validation of food temperature, accessible-surface limits, and heater cutoff behavior.
+
+### Milestone 2.6 · Power and battery monitoring
+
+Physical testing is deferred. Bench work still needs verification of actual BMS reporting, charge termination, wall-to-battery switchover, controller homing, regulator and protection behavior, and the specification's one-hour cooling backup target.
+
+### Milestone 2.7 · Fault handling and recovery
+
+Bench work still needs a firmware fault and reset contract, supervised interlock and recovery verification, and on-device validation of diagnostics. The simulator reset only changes its modeled mechanism state.
+
+### Milestone 2.8 · Expo Go hands-on testing
+
+Windows verified the isolated simulator API and both Expo Go manifests and bundles over the test LAN. The phone checklist remains open. [Startup commands, profile switching, and phone checklist](docs/verification/expo-go-milestone-2-8.md)
+
+Phone feedback fixes are in the active Metro bundles. Each bowl card places Scan and Feed in a wrapping action row. Schedule uses a darker time placeholder, each tab has one screen heading, and History uses a clock icon. Home and Settings identify the simulator API and Home labels the simulated controller link separately. All 27 UI tests and TypeScript passed, and Windows fetched the updated Android and iOS Expo Go bundles. Recheck the layout on the phone, including enlarged system text. No backend or firmware changes were made for these fixes.
+
+### Other pending work
+
+1. Review the local simulator branch and its Pi-side source copies before publishing it.
+2. Confirm the actual Pi UART device and service configuration, the matching STM32 firmware, and sensor validity. Then compare a phone reading with the STM32 diagnostic value and verify board-disconnect behavior while the Pi and camera remain available. [Telemetry plan](docs/plans/temperature-telemetry.md)
+3. Resolve responsibility for Supabase synchronization and real scheduled feeding before implementing those flows. [PawPlate milestones](docs/plans/pawplate-milestones.md)

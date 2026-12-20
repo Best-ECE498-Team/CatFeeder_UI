@@ -8,7 +8,11 @@ Make the smallest change that meets the request. Verify observable behavior usin
 
 ## Project context
 
+- PawPlate is an Expo app for an automatic wet-food feeder. `UI/` contains the mobile app, `backend/` contains Pi gateway and simulator sources, and `docs/` contains design and verification notes.
+- In `UI/`, run `npm test`, `npx tsc --noEmit`, and `npx expo export --platform android --platform ios`. The package has no dedicated lint script.
+- In `backend/` on Linux with FastAPI, Uvicorn, and HTTPX available, run `python -B -m unittest -v test_fault_recovery test_power_monitoring test_thermal_monitoring test_integrated_detection test_feeding_schedules test_manual_feeding test_bowl_positioning test_simulate_telemetry test_temperature_telemetry`.
 - Use the [glossary](GLOSSARY.md) for terms with a specific meaning in this project.
+- For every milestone, start with [How to use the design spec](docs/DESIGN_SPEC.md#how-to-use-this-file), then read only the sections and [linked figures](docs/design-assets/) relevant to the work. Use the original design document and group-approved amendments as the governing design, and verify live interface details against the implementation.
 - Record consequential architecture decisions in [decision records](docs/adr/README.md).
 - Treat [CatFeeder_Firmware](../CatFeeder_Firmware) as a read-only hardware dependency. Consult it for STM32 behavior and hardware interfaces.
 

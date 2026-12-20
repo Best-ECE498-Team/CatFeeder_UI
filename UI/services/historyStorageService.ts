@@ -10,7 +10,7 @@ import {
 export type HistoryEvent = {
   id: string;
   bowlId: BowlId;
-  eventType: "food_detection";
+  eventType: "food_detection" | "simulated_detection" | "simulated_feeding" | "scheduled_feeding";
   detectedContent: string;
   confidence?: string;
   timestamp: string;
@@ -30,7 +30,7 @@ export function createDetectionHistoryEvent(
   return {
     id: `${timestamp}-${bowlId}-${Date.now()}`,
     bowlId,
-    eventType: "food_detection",
+    eventType: detection.detectionSource === "simulator" ? "simulated_detection" : "food_detection",
     detectedContent: getFoodClassDisplayName(detection.analysis.foodClass),
     confidence: getConfidenceDisplayName(detection.analysis.confidence),
     timestamp,

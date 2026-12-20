@@ -8,6 +8,9 @@ import { usePawPlate } from "../../state/PawPlateContext";
 import {
   getConfidenceDisplayName,
   getFoodClassDisplayName,
+  isSimulatorStatus,
+  requestSimulatorRecovery,
+  THERMAL_CHANNELS,
   type FoodDetectionResponse,
   type TemperatureReading,
 } from "../../services/pawplateApi";
@@ -21,6 +24,28 @@ const BOARD_LINK_LABELS = {
   unreachable: "Unreachable",
   unknown: "Unknown",
 };
+const HEATER_STATE = { idle: "Idle", heating: "Heating", cutoff: "Cut off", unknown: "Unknown" };
+const COOLING_STATE = { cooling: "Cooling", holding: "Holding", unknown: "Unknown" };
+const THERMAL_FAULT = {
+  none: "No thermal faults reported",
+  sensor_missing: "A temperature sensor is unavailable",
+  overheat: "Simulated surface overheat. Heating cut off.",
+  heat_failed: "Simulated serving temperature was not reached",
+  unknown: "Current thermal status unavailable",
+};
+const FAULT_MESSAGES = {
+  communication_lost: "Controller connection lost. Unconfirmed operations will not restart automatically.",
+  thermal_telemetry_lost: "Thermal readings are unavailable. Controller diagnostics are still reachable.",
+  actuator_jammed: "Simulated lift jammed. Recover the feeder before scanning or feeding.",
+  sensor_missing: THERMAL_FAULT.sensor_missing,
+  overheat: THERMAL_FAULT.overheat,
+  heat_failed: THERMAL_FAULT.heat_failed,
+  power_lost: "Backup battery depleted. The simulated feeder is offline.",
+  battery_low: "Backup battery is low.",
+  battery_monitor_unavailable: "Battery monitor unavailable.",
+};
+const POWER_SOURCE = { wall: "Wall adapter", battery: "Backup battery", offline: "No feeder power", unknown: "Unknown" };
+const CHARGE_STATE = { charging: "Charging", full: "Full", discharging: "Discharging", depleted: "Depleted", unknown: "Unknown" };
 
 export default function HomeScreen() {
   const {
@@ -33,6 +58,8 @@ export default function HomeScreen() {
     statusTiming,
   } = usePawPlate();
   const [now, setNow] = useState(Date.now());
+  const [isRecovering, setIsRecovering] = useState(false);
+  const [recoveryMessage, setRecoveryMessage] = useState("");
 
   useFocusEffect(useCallback(() => {
     let interval: ReturnType<typeof setInterval> | undefined;
@@ -56,29 +83,54 @@ export default function HomeScreen() {
   }, [refreshStatus]));
 
   const hardware = status?.hardware;
+  const simulator = isSimulatorStatus(status);
+  const thermal = hardware?.thermal;
+  const power = hardware?.power;
+  const faults = status?.fault_monitor;
   const elapsed = statusTiming
     ? Math.max(0, now - statusTiming.startedAt, statusTiming.receivedAt - statusTiming.startedAt)
     : 0;
-  const piLink = statusError ? "Unreachable" : status ? "Reachable" : "Unknown";
+  const apiLink = statusError ? "Unreachable" : status ? "Reachable" : "Unknown";
   let boardLink = "Unknown";
-  if (statusError) boardLink = "Unknown (Pi unreachable)";
+  if (statusError) boardLink = "Unknown (API unreachable)";
   else if (hardware && elapsed <= TEMPERATURE_FRESHNESS_MS) {
     boardLink = BOARD_LINK_LABELS[hardware.board_link];
   }
   const temperaturesAreStale = Boolean(statusError) || hardware?.board_link !== "online" ||
-    (hardware?.sample_age_ms ?? 0) + elapsed > TEMPERATURE_FRESHNESS_MS;
+    hardware.sample_age_ms === null || hardware.sample_age_ms + elapsed > TEMPERATURE_FRESHNESS_MS;
+  const powerIsFresh = !statusError && power?.state === "fresh" && power.sample_age_ms !== null &&
+    power.sample_age_ms + elapsed <= TEMPERATURE_FRESHNESS_MS;
+  const batteryLevel = power?.battery_percent != null ? `${power.battery_percent}%${powerIsFresh ? "" : " (stale)"}` : "Not available";
+  const powerWarning = powerIsFresh && power.power_source === "offline" ? "Backup battery depleted. The simulated feeder is offline."
+    : powerIsFresh && power.power_source === "battery" && power.battery_percent !== null && power.battery_percent <= 20
+      ? "Backup battery is low."
+      : powerIsFresh && power.battery_percent === null ? "Battery monitor unavailable." : "";
+  const faultStatusIsStale = Boolean(statusError) || elapsed > TEMPERATURE_FRESHNESS_MS;
+  const lastReportedFaults = faultStatusIsStale
+    ? [...(faults?.active ?? []), ...(faults?.last_reported ?? [])]
+    : faults?.last_reported ?? [];
+
+  const recover = async () => {
+    if (isRecovering) return;
+    setIsRecovering(true);
+    setRecoveryMessage("");
+    try {
+      const outcome = await requestSimulatorRecovery();
+      setRecoveryMessage(outcome === "recovered" ? "Recovery confirmed. Interrupted feeds were not restarted." : "No fault required a reset.");
+      await refreshStatus("poll");
+    } catch (error) {
+      setRecoveryMessage(error instanceof Error ? error.message : "Could not confirm recovery.");
+    } finally {
+      setIsRecovering(false);
+    }
+  };
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <View style={styles.hero}>
-        <Text style={styles.title}>PawPlate</Text>
-        <Text style={styles.text}>Wet Food Feeder App</Text>
-      </View>
-
       <View style={styles.panel}>
         <View style={styles.panelHeader}>
           <View style={styles.panelTitleContainer}>
-            <Text style={styles.panelTitle}>Food Detection Connection</Text>
+            <Text style={styles.panelTitle}>{simulator ? "Simulator API" : "Feeder API"}</Text>
             <Text style={styles.caption}>{PI_API_BASE_URL}</Text>
           </View>
           <ConnectionStatus state={connectionState} isLoading={isStatusLoading} />
@@ -89,10 +141,7 @@ export default function HomeScreen() {
         {status ? (
           <View style={styles.statusRows}>
             <StatusRow label="Device" value={status.device} />
-            <StatusRow
-              label="Raspberry Pi"
-              value={status.raspberry_pi_ip || "Not available"}
-            />
+            {!simulator ? <StatusRow label="Raspberry Pi" value={status.raspberry_pi_ip || "Not available"} /> : null}
             <StatusRow
               label="Last updated"
               value={formatTimestamp(status.timestamp)}
@@ -116,6 +165,29 @@ export default function HomeScreen() {
         </Pressable>
       </View>
 
+      {faults ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Simulator faults</Text>
+          <View accessibilityLiveRegion="polite">
+            {faultStatusIsStale ? <Text style={styles.caption}>Current fault status is unavailable. Showing last reported faults.</Text> : null}
+            {!faultStatusIsStale && faults.active.map((fault) => <Text key={fault} style={styles.errorText}>{FAULT_MESSAGES[fault]}</Text>)}
+            {lastReportedFaults.map((fault) => <Text key={fault} style={styles.errorText}>Last reported: {FAULT_MESSAGES[fault]}</Text>)}
+            {!faultStatusIsStale && faults.active.length > 0 && !faults.observed ? (
+              <Text style={styles.caption}>Some controller diagnostics are unavailable.</Text>
+            ) : null}
+            {!faultStatusIsStale && !faults.active.length ? (
+              <Text style={styles.caption}>{faults.observed ? "No active simulator faults." : "Waiting for controller diagnostics."}</Text>
+            ) : null}
+          </View>
+          {!faultStatusIsStale && faults.can_recover ? (
+            <Pressable accessibilityRole="button" style={styles.primaryButton} disabled={isRecovering} onPress={() => void recover()}>
+              <Text style={styles.primaryButtonText}>{isRecovering ? "Recovering…" : "Recover simulated feeder"}</Text>
+            </Pressable>
+          ) : null}
+          {recoveryMessage ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{recoveryMessage}</Text> : null}
+        </View>
+      ) : null}
+
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Bowl Overview</Text>
         {BOWL_IDS.map((bowlId) => (
@@ -130,8 +202,8 @@ export default function HomeScreen() {
       <View style={styles.section}>
         <Text style={styles.sectionTitle}>Feeder Hardware</Text>
         <View style={styles.hardwareGrid}>
-          <HardwareRow label="Raspberry Pi status" value={piLink} />
-          <HardwareRow label="STM32 board link" value={boardLink} />
+          <HardwareRow label="API status" value={apiLink} />
+          <HardwareRow label={simulator ? "Simulated controller link" : "STM32 board link"} value={boardLink} />
           <HardwareRow
             label="Heater NTC temperature"
             value={formatTemperature(hardware?.temperatures.heater_ntc, temperaturesAreStale)}
@@ -145,13 +217,39 @@ export default function HomeScreen() {
             value={formatTemperature(hardware?.temperatures.cooler_2_ntc, temperaturesAreStale)}
           />
           <HardwareRow label="Tray position" value="Not available" />
-          <HardwareRow label="Battery level" value="Not available" />
-          <HardwareRow label="Heater state" value="Awaiting integration" />
-          <HardwareRow label="Cooler state" value="Awaiting integration" />
+          {!power ? <HardwareRow label="Battery level" value="Not available" /> : null}
+          <HardwareRow label="Heater state"
+            value={thermal ? HEATER_STATE[temperaturesAreStale ? "unknown" : thermal.heater_state] : "Awaiting integration"} />
+          <HardwareRow label="Cooler state"
+            value={thermal ? COOLING_STATE[temperaturesAreStale ? "unknown" : thermal.cooling_state] : "Awaiting integration"} />
           <HardwareRow label="Door position" value="Not available" />
           <HardwareRow label="Bowl-lift state" value="Not available" />
         </View>
       </View>
+      {power ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Simulated power monitoring</Text>
+          {!faults && powerWarning ? <Text accessibilityLiveRegion="polite" style={styles.caption}>{powerWarning}</Text> : null}
+          <View style={styles.hardwareGrid}>
+            <HardwareRow label="Power source" value={POWER_SOURCE[powerIsFresh ? power.power_source : "unknown"]} />
+            <HardwareRow label="Battery level" value={batteryLevel} />
+            <HardwareRow label="Battery state" value={CHARGE_STATE[powerIsFresh ? power.charge_state : "unknown"]} />
+          </View>
+        </View>
+      ) : null}
+      {thermal ? (
+        <View style={styles.section}>
+          <Text style={styles.sectionTitle}>Simulated thermal monitoring</Text>
+          {!faults ? <Text accessibilityLiveRegion="polite" style={styles.caption}>
+            {THERMAL_FAULT[temperaturesAreStale ? "unknown" : thermal.fault]}
+          </Text> : null}
+          <View style={styles.hardwareGrid}>
+            {THERMAL_CHANNELS.map(([name, label]) => (
+              <HardwareRow key={name} label={label} value={formatTemperature(thermal.temperatures[name], temperaturesAreStale)} />
+            ))}
+          </View>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
@@ -225,19 +323,6 @@ const styles = StyleSheet.create({
     padding: 24,
     backgroundColor: "#ffffff",
     gap: 24,
-  },
-  hero: {
-    gap: 6,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: "800",
-    color: "#1f2937",
-  },
-  text: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: "#4b5563",
   },
   panel: {
     padding: 16,
