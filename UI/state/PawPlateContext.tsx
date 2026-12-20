@@ -31,9 +31,12 @@ import {
 } from "../services/scheduleStorageService";
 import {
   detectFood,
+  detectAllSimulatorBowls,
   getLatestDetection,
   getPawPlateStatus,
+  getSimulatorDetections,
   PawPlateApiError,
+  requestManualFeed,
   type FoodDetectionResponse,
   type PawPlateStatus,
 } from "../services/pawplateApi";
@@ -45,6 +48,7 @@ export type ConnectionState =
   | "unknown";
 
 type BowlErrors = Record<BowlId, string | null>;
+type ManualFeedView = { bowlId: BowlId; message: string; pending: boolean };
 
 type SavedData = {
   bowlResults: BowlResults;
@@ -57,6 +61,12 @@ type PawPlateContextValue = {
   bowlErrors: BowlErrors;
   scanningBowlId: BowlId | null;
   scanBowl: (bowlId: BowlId) => Promise<void>;
+  scanAllSimulatorBowls: () => Promise<void>;
+  isScanningAll: boolean;
+  refreshSimulatorDetections: () => Promise<boolean>;
+  manualFeed: ManualFeedView | null;
+  isFeeding: boolean;
+  runManualFeed: (bowlId?: BowlId) => Promise<void>;
   clearBowlResults: () => Promise<void>;
   status: PawPlateStatus | null;
   statusTiming: { startedAt: number; receivedAt: number } | null;
@@ -92,6 +102,10 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
   const [latestPiDetection, setLatestPiDetection] = useState<FoodDetectionResponse | null>(null);
   const [bowlErrors, setBowlErrors] = useState<BowlErrors>(emptyBowlErrors);
   const [scanningBowlId, setScanningBowlId] = useState<BowlId | null>(null);
+  const [isScanningAll, setIsScanningAll] = useState(false);
+  const [simulatorResults, setSimulatorResults] = useState(emptyBowlResults);
+  const [manualFeed, setManualFeed] = useState<ManualFeedView | null>(null);
+  const [isFeeding, setIsFeeding] = useState(false);
   const [statusSnapshot, setStatusSnapshot] = useState<{
     value: PawPlateStatus;
     startedAt: number;
@@ -105,6 +119,10 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
   const isMounted = useRef(true);
   const statusInFlight = useRef(false);
   const scanInFlight = useRef(false);
+  const feedInFlight = useRef(false);
+  const simulatorVersion = useRef(0);
+  const simulatorRead = useRef(0);
+  const pendingFeed = useRef<{ id: string; bowlId: BowlId } | null>(null);
   const savedDataRef = useRef(emptySavedData);
   const storageQueue = useRef(Promise.resolve());
   const clearedBowlResults = useRef(false);
@@ -120,6 +138,35 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
     const next = { ...savedDataRef.current, ...changes };
     savedDataRef.current = next;
     if (isMounted.current) setSavedData(next);
+  }, []);
+
+  const rememberSimulatorDetections = useCallback((detections: FoodDetectionResponse[]) => {
+    if (!isMounted.current) return;
+    simulatorVersion.current++;
+    setSimulatorResults((current) => {
+      const next = { ...current };
+      for (const detection of detections) {
+        next[detection.bowlId] = detection;
+      }
+      return next;
+    });
+  }, []);
+
+  const refreshSimulatorDetections = useCallback(async () => {
+    const read = ++simulatorRead.current;
+    const version = simulatorVersion.current;
+    try {
+      const detections = await getSimulatorDetections();
+      if (isMounted.current && read === simulatorRead.current && version === simulatorVersion.current) {
+        const results = { ...emptyBowlResults };
+        for (const detection of detections) results[detection.bowlId] = detection;
+        setSimulatorResults(results);
+      }
+      return true;
+    } catch (error) {
+      console.warn("Unable to restore simulator bowl results", error);
+      return false;
+    }
   }, []);
 
   useEffect(() => {
@@ -186,7 +233,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
 
   const scanBowl = useCallback(
     async (bowlId: BowlId) => {
-      if (scanInFlight.current) {
+      if (scanInFlight.current || feedInFlight.current) {
         return;
       }
 
@@ -207,15 +254,14 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
 
         setConnectionState("connected");
         const event = createDetectionHistoryEvent(bowlId, detection);
+        if (detection.detectionSource === "simulator") rememberSimulatorDetections([detection]);
         await enqueueStorage(async () => {
-          const nextResults = {
-            ...savedDataRef.current.bowlResults,
-            [bowlId]: detection,
-          };
-
-          saveErrorMessage = "Could not save the scan on this device. Please try again.";
-          await saveBowlResults(nextResults);
-          updateSavedData({ bowlResults: nextResults });
+          if (detection.detectionSource !== "simulator") {
+            const nextResults = { ...savedDataRef.current.bowlResults, [bowlId]: detection };
+            saveErrorMessage = "Could not save the scan on this device. Please try again.";
+            await saveBowlResults(nextResults);
+            updateSavedData({ bowlResults: nextResults });
+          }
 
           saveErrorMessage = "The bowl result was saved, but PawPlate could not save its history entry.";
           const savedHistory = await saveHistoryEvents([event, ...savedDataRef.current.historyEvents]);
@@ -242,8 +288,92 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         }
       }
     },
-    [enqueueStorage, updateSavedData]
+    [enqueueStorage, rememberSimulatorDetections, updateSavedData]
   );
+
+  const scanAllSimulatorBowls = useCallback(async () => {
+    if (statusSnapshot?.value.food_detection !== "simulator" || scanInFlight.current || feedInFlight.current) return;
+    scanInFlight.current = true;
+    setIsScanningAll(true);
+    setBowlErrors(emptyBowlErrors);
+    try {
+      const { detections, errors } = await detectAllSimulatorBowls();
+      rememberSimulatorDetections(detections);
+      setBowlErrors({ ...emptyBowlErrors, ...errors });
+      if (detections.length) {
+        try {
+          const events = detections.map((item) => createDetectionHistoryEvent(item.bowlId, item)).reverse();
+          await enqueueStorage(async () => {
+            const history = await saveHistoryEvents([...events, ...savedDataRef.current.historyEvents]);
+            updateSavedData({ historyEvents: history });
+          });
+        } catch {
+          for (const item of detections) {
+            setBowlErrors((current) => ({ ...current, [item.bowlId]: "The simulator saved the scan, but History could not be saved on this device." }));
+          }
+        }
+      }
+    } catch (error) {
+      setBowlErrors({ 1: getDetectionErrorMessage(error), 2: getDetectionErrorMessage(error), 3: getDetectionErrorMessage(error) });
+    } finally {
+      scanInFlight.current = false;
+      setIsScanningAll(false);
+    }
+  }, [enqueueStorage, rememberSimulatorDetections, statusSnapshot, updateSavedData]);
+
+  const runManualFeed = useCallback(async (newBowlId?: BowlId) => {
+    if (feedInFlight.current || scanInFlight.current) return;
+    const check = newBowlId === undefined;
+    if (!check && (pendingFeed.current || connectionState !== "connected" ||
+        statusSnapshot?.value.manual_feeding !== "simulator")) return;
+    const command = check ? pendingFeed.current : {
+      id: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`,
+      bowlId: newBowlId,
+    };
+    if (!command) return;
+
+    const { id, bowlId } = command;
+    pendingFeed.current = command;
+    feedInFlight.current = true;
+    setIsFeeding(true);
+    setManualFeed({ bowlId, message: check ? "Checking simulated feed…" : "Simulated feeding in progress…", pending: true });
+    try {
+      const result = await requestManualFeed(id, bowlId, check);
+      setConnectionState("connected");
+      if (result.finished_at === null) {
+        setManualFeed({ bowlId, message: result.detail, pending: true });
+        return;
+      }
+      pendingFeed.current = null;
+      setManualFeed({ bowlId, message: result.detail, pending: false });
+      if (statusSnapshot?.value.food_detection === "simulator") void refreshSimulatorDetections();
+      const event: HistoryEvent = {
+        id: `feed-${id}`, bowlId, eventType: "simulated_feeding",
+        detectedContent: result.detail, timestamp: result.finished_at,
+        status: result.status === "completed" ? "success" : "warning",
+      };
+      try {
+        await enqueueStorage(async () => {
+          const history = savedDataRef.current.historyEvents;
+          if (!history.some((entry) => entry.id === event.id)) {
+            updateSavedData({ historyEvents: await saveHistoryEvents([event, ...history]) });
+          }
+        });
+      } catch {
+        setManualFeed({ bowlId, message: `${result.detail} Could not save it in History.`, pending: false });
+      }
+    } catch (error) {
+      if (error instanceof PawPlateApiError && (error.status === 404 || error.status === 409 || error.status === 422)) {
+        pendingFeed.current = null;
+        setManualFeed({ bowlId, message: error.message, pending: false });
+      } else {
+        setManualFeed({ bowlId, message: "Couldn't confirm the simulated feed. Check its result before starting another.", pending: true });
+      }
+    } finally {
+      feedInFlight.current = false;
+      setIsFeeding(false);
+    }
+  }, [connectionState, enqueueStorage, refreshSimulatorDetections, statusSnapshot, updateSavedData]);
 
   const clearBowlResults = useCallback(
     () => enqueueStorage(async () => {
@@ -312,9 +442,10 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
 
   const { bowlResults: savedBowls, historyEvents, schedules } = savedData;
   const bowlResults = useMemo(() => {
-    if (!latestPiDetection || savedBowls[latestPiDetection.bowlId]) return savedBowls;
+    if (statusSnapshot?.value.food_detection === "simulator") return simulatorResults;
+    if (!latestPiDetection || latestPiDetection.detectionSource === "simulator" || savedBowls[latestPiDetection.bowlId]) return savedBowls;
     return { ...savedBowls, [latestPiDetection.bowlId]: latestPiDetection };
-  }, [latestPiDetection, savedBowls]);
+  }, [latestPiDetection, savedBowls, simulatorResults, statusSnapshot]);
 
   const value = useMemo(
     () => ({
@@ -322,6 +453,12 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       bowlErrors,
       scanningBowlId,
       scanBowl,
+      scanAllSimulatorBowls,
+      isScanningAll,
+      refreshSimulatorDetections,
+      manualFeed,
+      isFeeding,
+      runManualFeed,
       clearBowlResults,
       status: statusSnapshot?.value ?? null,
       statusTiming: statusSnapshot,
@@ -346,8 +483,14 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       connectionState,
       deleteSchedule,
       historyEvents,
+      isFeeding,
+      isScanningAll,
       isStatusLoading,
+      manualFeed,
+      refreshSimulatorDetections,
       refreshStatus,
+      runManualFeed,
+      scanAllSimulatorBowls,
       scanBowl,
       scheduleError,
       scanningBowlId,
@@ -377,17 +520,17 @@ export function usePawPlate() {
 
 function getStatusErrorMessage(error: unknown) {
   if (error instanceof PawPlateApiError && error.kind === "network") {
-    return "Unable to connect to PawPlate. Make sure the Raspberry Pi and this device are on the same network.";
+    return "Unable to reach the PawPlate API. Check the server address and this device’s network connection.";
   }
 
-  return "Unable to load Raspberry Pi status.";
+  return "Unable to load PawPlate API status.";
 }
 
 function getDetectionErrorMessage(error: unknown) {
   if (error instanceof PawPlateApiError) {
     switch (error.kind) {
       case "network":
-        return "Unable to connect to PawPlate. Make sure the Raspberry Pi and this device are on the same network.";
+        return "Unable to reach the PawPlate API. Check the server address and this device’s network connection.";
       case "timeout":
         return "Food detection took too long. Please try again.";
       case "busy":

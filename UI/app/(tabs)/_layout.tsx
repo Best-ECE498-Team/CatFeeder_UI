@@ -1,5 +1,5 @@
 import { Tabs } from "expo-router";
-import { Image, StyleSheet, Text } from "react-native";
+import { Image, StyleSheet, View } from "react-native";
 
 const icons = {
   home: require("../../assets/images/Home_Icon.png"),
@@ -33,7 +33,8 @@ export default function TabsLayout() {
       <Tabs.Screen
         name="index"
         options={{
-          title: "Home",
+          title: "PawPlate",
+          tabBarLabel: "Home",
           tabBarIcon: ({ focused }) => (
             <TabIcon focused={focused} name="home" />
           ),
@@ -61,15 +62,11 @@ export default function TabsLayout() {
         name="history"
         options={{
           title: "History",
-          tabBarIcon: ({ focused }) => (
-            <Text
-              style={[
-                styles.historyIcon,
-                focused ? styles.activeIcon : styles.inactiveIcon,
-              ]}
-            >
-              H
-            </Text>
+          tabBarIcon: ({ color }) => (
+            <View style={[styles.historyIcon, { borderColor: color }]}>
+              <View style={[styles.hourHand, { backgroundColor: color }]} />
+              <View style={[styles.minuteHand, { backgroundColor: color }]} />
+            </View>
           ),
         }}
       />
@@ -110,14 +107,25 @@ const styles = StyleSheet.create({
     opacity: 0.55,
   },
   historyIcon: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    backgroundColor: "#e7f4f2",
-    textAlign: "center",
-    textAlignVertical: "center",
-    fontSize: 15,
-    fontWeight: "800",
-    color: "#2f7f79",
+    width: 24,
+    height: 24,
+    borderRadius: 12,
+    borderWidth: 2,
+  },
+  hourHand: {
+    position: "absolute",
+    left: 9,
+    top: 4,
+    width: 2,
+    height: 7,
+    borderRadius: 1,
+  },
+  minuteHand: {
+    position: "absolute",
+    left: 9,
+    top: 9,
+    width: 6,
+    height: 2,
+    borderRadius: 1,
   },
 });

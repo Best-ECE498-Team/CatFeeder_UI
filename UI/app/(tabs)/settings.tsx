@@ -3,6 +3,7 @@ import Constants from "expo-constants";
 
 import { ConnectionStatus } from "../../components/ConnectionStatus";
 import { PI_API_BASE_URL } from "../../constants/api";
+import { isSimulatorStatus } from "../../services/pawplateApi";
 import { usePawPlate } from "../../state/PawPlateContext";
 
 export default function SettingsScreen() {
@@ -12,12 +13,14 @@ export default function SettingsScreen() {
     connectionState,
     isStatusLoading,
     refreshStatus,
+    status,
   } = usePawPlate();
+  const simulator = isSimulatorStatus(status);
 
   const confirmClearBowlResults = () => {
     Alert.alert(
-      "Clear saved bowl results?",
-      "This removes the latest saved scan for Bowl 1, Bowl 2, and Bowl 3.",
+      "Clear local bowl results?",
+      "This removes scans saved on this device. The simulator keeps its saved results.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Clear", style: "destructive", onPress: clearBowlResults },
@@ -38,11 +41,8 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.container}>
-      <Text style={styles.title}>Settings</Text>
-      <Text style={styles.text}>App-level PawPlate prototype settings.</Text>
-
       <View style={styles.card}>
-        <Text style={styles.cardTitle}>Raspberry Pi Server</Text>
+        <Text style={styles.cardTitle}>{simulator ? "Simulator API" : "Feeder API"}</Text>
         <Text style={styles.caption}>{PI_API_BASE_URL}</Text>
         <View style={styles.connectionRow}>
           <ConnectionStatus state={connectionState} isLoading={isStatusLoading} />
@@ -78,7 +78,7 @@ export default function SettingsScreen() {
             style={styles.secondaryButton}
             onPress={confirmClearBowlResults}
           >
-            <Text style={styles.secondaryButtonText}>Clear Bowl Results</Text>
+            <Text style={styles.secondaryButtonText}>Clear Local Bowl Results</Text>
           </Pressable>
           <Pressable
             accessibilityRole="button"
@@ -90,13 +90,12 @@ export default function SettingsScreen() {
         </View>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.cardTitle}>Demo Mode</Text>
-        <Text style={styles.caption}>
-          Heating, cooling, door, tray, lift, battery, and MCU controls are not
-          connected in this prototype.
-        </Text>
-      </View>
+      {simulator ? (
+        <View style={styles.card}>
+          <Text style={styles.cardTitle}>Simulator mode</Text>
+          <Text style={styles.caption}>Scans, feeds, and hardware readings use simulated hardware.</Text>
+        </View>
+      ) : null}
 
       <View style={styles.card}>
         <Text style={styles.cardTitle}>Accessibility</Text>
@@ -132,16 +131,6 @@ const styles = StyleSheet.create({
     padding: 24,
     backgroundColor: "#ffffff",
     gap: 16,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#1f2937",
-  },
-  text: {
-    fontSize: 16,
-    lineHeight: 24,
-    color: "#4b5563",
   },
   card: {
     padding: 16,

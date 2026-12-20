@@ -7,6 +7,38 @@ export type TemperatureReading =
   | { state: "fresh" | "stale"; celsius: number }
   | { state: "unavailable"; celsius: null };
 
+export const THERMAL_CHANNELS = [
+  ["serving_food_ir", "Serving food surface (IR)"],
+  ["cooling_1_food_ir", "Cooling 1 food surface (IR)"],
+  ["cooling_2_food_ir", "Cooling 2 food surface (IR)"],
+  ["heatsink_1_ntc", "Heatsink 1 temperature (NTC)"],
+  ["heatsink_2_ntc", "Heatsink 2 temperature (NTC)"],
+  ["accessible_surface", "Modeled accessible surface"],
+] as const;
+
+type ThermalChannel = (typeof THERMAL_CHANNELS)[number][0];
+type ThermalStatus = {
+  source: "simulator";
+  temperatures: Record<ThermalChannel, TemperatureReading>;
+  heater_state: "idle" | "heating" | "cutoff" | "unknown";
+  cooling_state: "cooling" | "holding" | "unknown";
+  fault: "none" | "sensor_missing" | "overheat" | "heat_failed" | "unknown";
+};
+
+type PowerStatus = {
+  source: "simulator";
+  state: "fresh" | "stale" | "unavailable";
+  sample_age_ms: number | null;
+  power_source: "wall" | "battery" | "offline" | "unknown";
+  battery_percent: number | null;
+  charge_state: "charging" | "full" | "discharging" | "depleted" | "unknown";
+};
+
+const SIMULATOR_FAULTS = ["communication_lost", "thermal_telemetry_lost", "actuator_jammed", "sensor_missing", "overheat", "heat_failed",
+  "power_lost", "battery_low", "battery_monitor_unavailable"] as const;
+type SimulatorFault = (typeof SIMULATOR_FAULTS)[number];
+type FaultMonitor = { active: SimulatorFault[]; last_reported: SimulatorFault[]; observed: boolean; can_recover: boolean };
+
 type HardwareStatus = {
   board_link: "online" | "unknown" | "unreachable";
   sample_age_ms: number | null;
@@ -15,6 +47,8 @@ type HardwareStatus = {
     cooler_1_ntc: TemperatureReading;
     cooler_2_ntc: TemperatureReading;
   };
+  thermal?: ThermalStatus;
+  power?: PowerStatus;
 };
 
 export type PawPlateStatus = {
@@ -26,7 +60,17 @@ export type PawPlateStatus = {
   food_level: string;
   timestamp: string;
   hardware?: HardwareStatus;
+  manual_feeding?: "simulator";
+  scheduled_feeding?: "simulator";
+  food_detection?: "simulator";
+  fault_monitor?: FaultMonitor;
 };
+
+export function isSimulatorStatus(status: PawPlateStatus | null) {
+  return status?.food_detection === "simulator" || status?.manual_feeding === "simulator" ||
+    status?.scheduled_feeding === "simulator" || status?.hardware?.thermal?.source === "simulator" ||
+    status?.hardware?.power?.source === "simulator";
+}
 
 export type FoodClass =
   | "empty_bowl"
@@ -50,8 +94,70 @@ export type FoodAnalysis = {
 
 export type BowlId = 1 | 2 | 3;
 
+export type ManualFeedResult = {
+  status: "running" | "completed" | "failed" | "unconfirmed" | "skipped";
+  detail: string;
+  finished_at: string | null;
+};
+
+export type ScheduleDraft = { bowl_id: BowlId; time: string; enabled: boolean };
+export type SimulatorSchedule = ScheduleDraft & { id: number };
+export type ScheduledRun = {
+  schedule_id: number;
+  day: string;
+  bowl_id: BowlId;
+  status: "completed" | "failed" | "unconfirmed" | "skipped";
+  detail: string;
+  timestamp: string;
+};
+export type SimulatorSchedules = { timezone: string; schedules: SimulatorSchedule[]; runs: ScheduledRun[] };
+
+export const SCHEDULE_TIME = /^(?:[01][0-9]|2[0-3]):[0-5][0-9]$/;
+const SCHEDULES_PATH = "/simulator/schedules";
+
+export async function getSimulatorSchedules(): Promise<SimulatorSchedules> {
+  const snapshot = await requestJson<unknown>(SCHEDULES_PATH);
+  if (!isRecord(snapshot) || typeof snapshot.timezone !== "string" || !snapshot.timezone ||
+      !Array.isArray(snapshot.schedules) || !Array.isArray(snapshot.runs) ||
+      !snapshot.schedules.every(isSchedule) || !snapshot.runs.every(isScheduledRun)) {
+    throw new PawPlateApiError("The simulator returned invalid schedules or history.", "backend");
+  }
+  return { timezone: snapshot.timezone, schedules: snapshot.schedules, runs: snapshot.runs };
+}
+
+function isSchedule(row: unknown): row is SimulatorSchedule {
+  return isRecord(row) && typeof row.id === "number" && Number.isSafeInteger(row.id) && row.id > 0 &&
+    (row.bowl_id === 1 || row.bowl_id === 2 || row.bowl_id === 3) && typeof row.enabled === "boolean" &&
+    typeof row.time === "string" && SCHEDULE_TIME.test(row.time);
+}
+
+function isScheduledRun(row: unknown): row is ScheduledRun {
+  return isRecord(row) && typeof row.schedule_id === "number" && Number.isSafeInteger(row.schedule_id) && row.schedule_id > 0 &&
+    (row.bowl_id === 1 || row.bowl_id === 2 || row.bowl_id === 3) && typeof row.day === "string" &&
+    typeof row.detail === "string" && typeof row.timestamp === "string" && Number.isFinite(Date.parse(row.timestamp)) &&
+    (row.status === "completed" || row.status === "failed" || row.status === "unconfirmed" || row.status === "skipped");
+}
+
+export async function saveSimulatorSchedule(draft: ScheduleDraft, id?: number) {
+  const response = await requestJson<unknown>(id === undefined ? SCHEDULES_PATH : `${SCHEDULES_PATH}/${id}`, {
+    method: id === undefined ? "POST" : "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bowl_id: draft.bowl_id, time: draft.time, enabled: draft.enabled }),
+  });
+  if (!isSchedule(response) || (id !== undefined && response.id !== id) || response.bowl_id !== draft.bowl_id ||
+      response.time !== draft.time || response.enabled !== draft.enabled) {
+    throw new PawPlateApiError("The simulator did not confirm the schedule change.", "backend");
+  }
+  return response;
+}
+
+export async function deleteSimulatorSchedule(id: number) {
+  await requestJson<null>(`${SCHEDULES_PATH}/${id}`, { method: "DELETE" });
+}
+
 export type FoodDetectionResponse = {
   success: boolean;
+  detectionSource?: "simulator";
   detectionId?: string;
   bowlId: BowlId;
   capturedAt: string;
@@ -96,6 +202,7 @@ type BackendFoodAnalysis = {
 
 type BackendFoodDetectionResponse = {
   success?: boolean;
+  detection_source?: unknown;
   detection_id?: string;
   bowl_id?: number;
   captured_at?: string;
@@ -111,17 +218,70 @@ type MaybeWrappedFoodDetectionResponse = BackendFoodDetectionResponse & {
 };
 
 export async function getPawPlateStatus(): Promise<PawPlateStatus> {
-  const { hardware, ...status } = await requestJson<
-    Omit<PawPlateStatus, "hardware"> & { hardware?: unknown }
+  const { hardware, manual_feeding, scheduled_feeding, food_detection, fault_monitor, ...status } = await requestJson<
+    Omit<PawPlateStatus, "hardware" | "manual_feeding" | "scheduled_feeding" | "food_detection" | "fault_monitor"> &
+      { hardware?: unknown; manual_feeding?: unknown; scheduled_feeding?: unknown; food_detection?: unknown; fault_monitor?: unknown }
   >("/status");
   const validatedHardware = parseHardwareStatus(hardware);
-  return validatedHardware ? { ...status, hardware: validatedHardware } : status;
+  const faults = parseFaultMonitor(fault_monitor);
+  return {
+    ...status,
+    ...(validatedHardware && { hardware: validatedHardware }),
+    ...(manual_feeding === "simulator" && { manual_feeding }),
+    ...(scheduled_feeding === "simulator" && { scheduled_feeding }),
+    ...(food_detection === "simulator" && { food_detection }),
+    ...(faults && { fault_monitor: faults }),
+  };
+}
+
+function parseFaultMonitor(value: unknown): FaultMonitor | undefined {
+  if (!isRecord(value) || !Array.isArray(value.active) || typeof value.observed !== "boolean" ||
+      typeof value.can_recover !== "boolean" || !value.active.every((item) => SIMULATOR_FAULTS.includes(item))) return;
+  const active = [...new Set<SimulatorFault>(value.active)];
+  const lastReported = Array.isArray(value.last_reported) ? value.last_reported.filter(
+    (item) => SIMULATOR_FAULTS.includes(item) && !active.includes(item)
+  ) : [];
+  return { active, last_reported: [...new Set(lastReported)], observed: value.observed,
+    can_recover: value.can_recover && (active.includes("actuator_jammed") || active.includes("overheat")) };
+}
+
+export async function requestSimulatorRecovery() {
+  const response = await requestJson<unknown>("/simulator/recover", { method: "POST" });
+  if (!isRecord(response) || (response.outcome !== "recovered" && response.outcome !== "clear")) {
+    throw new PawPlateApiError("The simulator did not confirm recovery.", "invalid-json");
+  }
+  return response.outcome;
+}
+
+export async function requestManualFeed(requestId: string, bowlId: BowlId, check: boolean): Promise<ManualFeedResult> {
+  const path = "/simulator/manual-feed";
+  const response = check
+    ? await requestJson<unknown>(`${path}/${encodeURIComponent(requestId)}`)
+    : await requestJson<unknown>(path, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ request_id: requestId, bowl_id: bowlId }),
+      });
+  if (!isRecord(response) || response.request_id !== requestId || response.bowl_id !== bowlId) {
+    throw new PawPlateApiError("The simulator returned a different feeding request.", "backend");
+  }
+  const { status, detail, finished_at } = response;
+  if (
+    typeof detail !== "string" || !detail ||
+    (status === "running"
+      ? finished_at !== null
+      : (status !== "completed" && status !== "failed" && status !== "unconfirmed" && status !== "skipped") ||
+        typeof finished_at !== "string" || !Number.isFinite(Date.parse(finished_at)))
+  ) {
+    throw new PawPlateApiError("The simulator returned an invalid feeding result.", "backend");
+  }
+  return { status, detail, finished_at } as ManualFeedResult;
 }
 
 function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
   if (!isRecord(value)) return;
 
-  const { board_link, sample_age_ms, temperatures } = value;
+  const { board_link, sample_age_ms, temperatures, thermal, power } = value;
   if (
     (board_link !== "online" && board_link !== "unknown" && board_link !== "unreachable") ||
     (sample_age_ms !== null &&
@@ -129,6 +289,8 @@ function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
     !isRecord(temperatures)
   ) return;
 
+  const validatedThermal = parseThermal(thermal, sample_age_ms);
+  const validatedPower = parsePower(power);
   return {
     board_link,
     sample_age_ms,
@@ -137,6 +299,47 @@ function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
       cooler_1_ntc: parseTemperature(temperatures.cooler_1_ntc, sample_age_ms),
       cooler_2_ntc: parseTemperature(temperatures.cooler_2_ntc, sample_age_ms),
     },
+    ...(validatedThermal && { thermal: validatedThermal }),
+    ...(validatedPower && { power: validatedPower }),
+  };
+}
+
+function parsePower(value: unknown): PowerStatus | undefined {
+  if (!isRecord(value) || value.source !== "simulator") return;
+  const { state, sample_age_ms, power_source, battery_percent, charge_state } = value;
+  if (state === "unavailable") {
+    return { source: "simulator", state, sample_age_ms: null, power_source: "unknown", battery_percent: null, charge_state: "unknown" };
+  }
+  if ((state !== "fresh" && state !== "stale") || typeof sample_age_ms !== "number" ||
+      !Number.isSafeInteger(sample_age_ms) || sample_age_ms < 0 ||
+      (battery_percent !== null && (typeof battery_percent !== "number" || !Number.isInteger(battery_percent) ||
+        battery_percent < 0 || battery_percent > 100))) return;
+
+  if (state === "stale") {
+    return { source: "simulator", state, sample_age_ms, power_source: "unknown", battery_percent, charge_state: "unknown" };
+  }
+  const wallCharge = battery_percent === 100 ? "full" : "charging";
+  if (power_source === "wall" && charge_state === (battery_percent === null ? "unknown" : wallCharge)) {
+    return { source: "simulator", state, sample_age_ms, power_source, battery_percent,
+      charge_state: battery_percent === null ? "unknown" : wallCharge };
+  }
+  if (
+      (power_source === "battery" && battery_percent !== null && battery_percent > 0 && charge_state === "discharging") ||
+      (power_source === "offline" && battery_percent === 0 && charge_state === "depleted")) {
+    return { source: "simulator", state, sample_age_ms, power_source, battery_percent, charge_state };
+  }
+}
+
+function parseThermal(value: unknown, age: number | null): ThermalStatus | undefined {
+  if (!isRecord(value) || value.source !== "simulator" || !isRecord(value.temperatures)) return;
+  const { heater_state, cooling_state, fault, temperatures } = value;
+  return {
+    source: "simulator",
+    heater_state: heater_state === "idle" || heater_state === "heating" || heater_state === "cutoff" ? heater_state : "unknown",
+    cooling_state: cooling_state === "cooling" || cooling_state === "holding" ? cooling_state : "unknown",
+    fault: fault === "none" || fault === "sensor_missing" || fault === "overheat" || fault === "heat_failed" ? fault : "unknown",
+    temperatures: Object.fromEntries(THERMAL_CHANNELS.map(([name]) => [name, parseTemperature(temperatures[name], age)])) as
+      Record<ThermalChannel, TemperatureReading>,
   };
 }
 
@@ -170,6 +373,42 @@ export async function detectFood(bowlId = 1): Promise<FoodDetectionResponse> {
   );
 
   return parseFoodDetectionResponse(response, bowlId);
+}
+
+function parseSimulatorDetections(data: unknown) {
+  if (!Array.isArray(data)) throw new PawPlateApiError("Invalid simulator detection results.", "invalid-json");
+  const seen = new Set<BowlId>();
+  return data.map((row) => {
+    if (!isRecord(row) || row.success !== true || row.detection_source !== "simulator" ||
+        typeof row.detection_id !== "string" || !row.detection_id || typeof row.captured_at !== "string" ||
+        !Number.isFinite(Date.parse(row.captured_at)) || (row.bowl_id !== 1 && row.bowl_id !== 2 && row.bowl_id !== 3) ||
+        seen.has(row.bowl_id)) {
+      throw new PawPlateApiError("Invalid simulator bowl identification.", "invalid-json");
+    }
+    seen.add(row.bowl_id);
+    return parseFoodDetectionResponse(row, row.bowl_id);
+  });
+}
+
+export async function getSimulatorDetections() {
+  return parseSimulatorDetections(await requestJson<unknown>("/simulator/detections"));
+}
+
+export async function detectAllSimulatorBowls() {
+  const response = await requestJson<unknown>("/simulator/detect-all", { method: "POST" }, FOOD_DETECTION_TIMEOUT_MS);
+  if (!isRecord(response) || !isRecord(response.errors)) {
+    throw new PawPlateApiError("Invalid simulator scan response.", "invalid-json");
+  }
+  const detections = parseSimulatorDetections(response.detections);
+  const errors: Partial<Record<BowlId, string>> = {};
+  for (const bowl of [1, 2, 3] as const) {
+    const detail = response.errors[bowl];
+    if (typeof detail === "string" && detail && !detections.some((item) => item.bowlId === bowl)) errors[bowl] = detail;
+    else if (detail !== undefined || !detections.some((item) => item.bowlId === bowl)) {
+      throw new PawPlateApiError("The simulator did not report one outcome for each bowl.", "invalid-json");
+    }
+  }
+  return { detections, errors };
 }
 
 export async function getLatestDetection(): Promise<FoodDetectionResponse | null> {
@@ -314,6 +553,7 @@ function parseFoodDetectionResponse(
 
   return {
     success: true,
+    ...(detection.detection_source === "simulator" && { detectionSource: "simulator" }),
     detectionId: detection.detection_id,
     bowlId,
     capturedAt: detection.captured_at ?? "",

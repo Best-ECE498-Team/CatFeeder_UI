@@ -1,15 +1,43 @@
+import { useFocusEffect } from "expo-router";
+import { useCallback, useState } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { usePawPlate } from "../../state/PawPlateContext";
 import type { HistoryEvent } from "../../services/historyStorageService";
+import { getSimulatorSchedules } from "../../services/pawplateApi";
 
 export default function HistoryScreen() {
-  const { historyEvents, clearHistory } = usePawPlate();
+  const { historyEvents, clearHistory, status, refreshStatus } = usePawPlate();
+  const simulator = status?.scheduled_feeding === "simulator";
+  const [scheduledHistory, setScheduledHistory] = useState<HistoryEvent[]>([]);
+  const [historyError, setHistoryError] = useState("");
+  useFocusEffect(useCallback(() => {
+    let active = true;
+    if (!simulator) {
+      void refreshStatus("poll");
+    } else {
+      void getSimulatorSchedules().then(({ runs }) => {
+        if (!active) return;
+        setScheduledHistory(runs.map((run) => ({
+          id: `schedule-${run.schedule_id}-${run.day}`, bowlId: run.bowl_id, eventType: "scheduled_feeding",
+          detectedContent: run.status[0].toUpperCase() + run.status.slice(1),
+          timestamp: run.timestamp, details: run.detail, status: run.status === "completed" ? "success" : "warning",
+        })));
+        setHistoryError("");
+      }, () => {
+        if (active) setHistoryError("Could not refresh scheduled feeding history.");
+      });
+    }
+    return () => { active = false; };
+  }, [refreshStatus, simulator]));
+  const events = simulator ? [...historyEvents, ...scheduledHistory].sort(
+    (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
+  ) : historyEvents;
 
   const confirmClearHistory = () => {
     Alert.alert(
       "Clear history?",
-      "This removes saved food-detection history from this device.",
+      "This removes local feeder activity. The simulator keeps its scheduled run records.",
       [
         { text: "Cancel", style: "cancel" },
         { text: "Clear", style: "destructive", onPress: clearHistory },
@@ -20,10 +48,7 @@ export default function HistoryScreen() {
   return (
     <ScrollView contentContainerStyle={styles.container}>
       <View style={styles.header}>
-        <View>
-          <Text style={styles.title}>History</Text>
-          <Text style={styles.text}>Food-detection activity from this app.</Text>
-        </View>
+        <Text style={styles.text}>Feeder activity from this app.</Text>
         <Pressable
           accessibilityRole="button"
           style={({ pressed }) => [
@@ -34,14 +59,15 @@ export default function HistoryScreen() {
           onPress={confirmClearHistory}
           disabled={historyEvents.length === 0}
         >
-          <Text style={styles.clearButtonText}>Clear</Text>
+          <Text style={styles.clearButtonText}>Clear local</Text>
         </Pressable>
       </View>
 
-      {historyEvents.length === 0 ? (
-        <Text style={styles.emptyText}>No food-detection history yet.</Text>
+      {simulator && historyError ? <Text accessibilityRole="alert" style={styles.caption}>{historyError}</Text> : null}
+      {events.length === 0 ? (
+        <Text style={styles.emptyText}>No feeder activity yet.</Text>
       ) : (
-        historyEvents.map((event) => (
+        events.map((event) => (
           <HistoryCard key={event.id} event={event} />
         ))
       )}
@@ -55,7 +81,11 @@ function HistoryCard({ event }: { event: HistoryEvent }) {
       <View style={styles.cardHeader}>
         <Text style={styles.icon}>{event.status === "warning" ? "!" : "OK"}</Text>
         <View style={styles.cardBody}>
-          <Text style={styles.cardTitle}>Bowl {event.bowlId} scan</Text>
+          <Text style={styles.cardTitle}>
+            Bowl {event.bowlId} {event.eventType === "scheduled_feeding" ? "scheduled simulated feed" :
+              event.eventType === "simulated_feeding" ? "simulated feed" :
+                event.eventType === "simulated_detection" ? "simulated scan" : "scan"}
+          </Text>
           <Text style={styles.cardValue}>{event.detectedContent}</Text>
           {event.confidence ? (
             <Text style={styles.caption}>{event.confidence}</Text>
@@ -91,13 +121,8 @@ const styles = StyleSheet.create({
     justifyContent: "space-between",
     gap: 12,
   },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    color: "#1f2937",
-  },
   text: {
-    marginTop: 8,
+    flex: 1,
     fontSize: 16,
     lineHeight: 24,
     color: "#4b5563",
