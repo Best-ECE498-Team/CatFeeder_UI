@@ -8,7 +8,7 @@ State checked December 20, 2026.
 | --- | --- | --- |
 | Expo app and Pi backend source | `E:\git\CatFeeder_UI`, app in `UI/` | Local and remote `main` are at `e23b751` with simulator PR #6 and UI PR #7 merged. Milestone 3.0 source reconciliation is on `20261220-Pi_Backend_Deployment`. |
 | STM32 firmware | `E:\git\CatFeeder_Firmware` (`../CatFeeder_Firmware`) | `main` at `58b3ac8`, clean. Treat this repository as a read-only hardware dependency. |
-| Raspberry Pi backend | `pawplate@PawPlate.local`, project in `~/PawPlate`, FastAPI sources in `~/PawPlate/backend` | SSH, live `GET /status`, and OpenAPI were verified on port 8000. Live status omitted hardware telemetry. The Pi project has no working Git checkout. The simulator candidate was tested in a disposable directory without changing the live backend. |
+| Raspberry Pi backend | `pawplate@PawPlate.local`, project in `~/PawPlate`, FastAPI sources in `~/PawPlate/backend` | Port 8000 runs the reconciled production gateway from local checkpoint `2c41019`. The live API remains reachable from Windows with the same route schema, status fields, and saved detection. The isolated simulator remains on port 8001. |
 
 [UI repository](https://github.com/Best-ECE498-Team/CatFeeder_UI) · [Firmware repository](https://github.com/Best-ECE498-Team/CatFeeder_Firmware)
 
@@ -129,8 +129,17 @@ The [backend setup and isolation guide](backend/README.md) records the Pi's Pyth
 
 Pi-native production startup passed on `127.0.0.1:8002` from a disposable `/tmp/pawplate-milestone-3-0.*` directory and separate home. All eight staged files matched their transfer hashes and the Pi virtual environment matched the declared versions. The candidate matched the live API's four routes and status keys, returned 404 for a fresh home, rejected an invalid scan with 422, and returned a synthetic saved result. Port 8002 was closed and the temporary directory removed after the test. The original listeners on ports 8000 and 8001 were unchanged and the live API still responded. Physical camera, UART, and cloud classification remain outside this verification.
 
+### Milestone 3.1 · Live Pi backend deployment
+
+Checkpointed milestone 3.0 locally as `2c41019`. With explicit approval, deployed that revision's `app.py`, `temperature_telemetry.py`, and `bowl_positioning.py` to `~/PawPlate/backend`. The existing camera, image processing, and classifier modules already matched the checkpoint. The deploy restarted the existing Uvicorn command with the original venv, working directory, and bind on port 8000. It kept the previous display address through `PAWPLATE_PI_IP`. The original process was launched from a shell. Its replacement runs detached, and no boot service was configured.
+
+Both historical backups were reverified before deployment. The new source rollback backup is `~/PawPlate-backups/backend-deployment-3.1.a8aqx2fz`. Its five source hashes were checked before restart. The backup also contains the replacement process's `startup.log`. Rollback would restore the original `app.py` and `temperature_telemetry.py`, remove the newly added `bowl_positioning.py`, and relaunch the previous Uvicorn command. Rollback was unnecessary.
+
+Verified identical OpenAPI operations, root and status responses apart from the timestamp, and the full existing saved-detection response. An invalid bowl request returned 422 before reaching the camera. The credentials and venv configuration files and latest result kept their hashes. The results and venv directories and the simulator listener stayed in place. Windows confirmed port 8000 and the simulator API were reachable after the deployment SSH session closed. No firmware or boot configuration changed. A physical capture, UART exchange, and cloud classification were outside this deployment check.
+
+Live Expo Go connectivity passed. Windows verified that the Android and iOS bundles served by Metro on port 8082 use the production Pi API on port 8000. Production `GET /status` and `GET /latest-detection` passed. The separate simulator Metro session on port 8081 still serves Android and iOS bundles configured for the isolated simulator on port 8001. All 30 UI tests and TypeScript passed on the deployment branch. Verification used read-only requests and exercised no physical actuators.
+
 ### Other pending work
 
-1. Review the Pi-side source copies against the merged simulator branch before a deployment.
-2. Confirm the actual Pi UART device and service configuration, the matching STM32 firmware, and sensor validity. Then compare a phone reading with the STM32 diagnostic value and verify board-disconnect behavior while the Pi and camera remain available. [Telemetry plan](docs/plans/temperature-telemetry.md)
-3. Resolve responsibility for Supabase synchronization and real scheduled feeding before implementing those flows. [PawPlate milestones](docs/plans/pawplate-milestones.md)
+1. Confirm the actual Pi UART device and service configuration, the matching STM32 firmware, and sensor validity. Then compare a phone reading with the STM32 diagnostic value and verify board-disconnect behavior while the Pi and camera remain available. [Telemetry plan](docs/plans/temperature-telemetry.md)
+2. Resolve responsibility for Supabase synchronization and real scheduled feeding before implementing those flows. [PawPlate milestones](docs/plans/pawplate-milestones.md)
