@@ -15,6 +15,7 @@ from temperature_telemetry import Telemetry
 
 # Capture process configuration before the classifier loads dotenv.
 UART_PORT = os.getenv("PAWPLATE_UART_PORT")
+PI_IP = os.getenv("PAWPLATE_PI_IP", "")
 SIM_BOWL_POSITIONING = os.getenv("PAWPLATE_SIM_BOWL_POSITIONING") == "1"
 SIM_MANUAL_FEEDING = os.getenv("PAWPLATE_SIM_MANUAL_FEEDING") == "1"
 SIM_THERMAL = os.getenv("PAWPLATE_SIM_THERMAL") == "1"
@@ -132,7 +133,7 @@ def get_status() -> dict[str, Any]:
     status = {
         "device": "PawPlate",
         "connected": True,
-        "raspberry_pi_ip": "10.0.0.207",
+        "raspberry_pi_ip": PI_IP,
         "classification_classes": [
             "empty_bowl",
             "pate_wet_food_bowl",
