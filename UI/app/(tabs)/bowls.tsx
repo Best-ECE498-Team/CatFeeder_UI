@@ -10,6 +10,11 @@ import {
 } from "react-native";
 
 import { colors, design, FeederIcon, foodLabel, formatTime, ScreenHeading } from "../../components/feederDesign";
+import { CloudBowls } from "../../components/CloudTelemetry";
+import { CloudFeed } from "../../components/CloudCommands";
+import { loadCloudCommands } from "../../services/cloudCommands";
+import { loadCloudBowls } from "../../services/cloudTelemetry";
+import { useCloudTelemetry } from "../../state/useCloudTelemetry";
 import type { BowlId } from "../../services/bowlStorageService";
 import { FEED_OUTCOME_LABELS } from "../../services/historyStorageService";
 import {
@@ -22,6 +27,8 @@ import { usePawPlate } from "../../state/PawPlateContext";
 const BOWL_IDS: BowlId[] = [1, 2, 3];
 
 export default function BowlsScreen() {
+  const cloudBowls = useCloudTelemetry(loadCloudBowls);
+  const cloudCommands = useCloudTelemetry(loadCloudCommands);
   const {
     bowlResults, bowlErrors, scanningBowlId, scanBowl, status, connectionState,
     refreshStatus, manualFeed, isFeeding, runManualFeed,
@@ -41,6 +48,9 @@ export default function BowlsScreen() {
   return (
     <ScrollView style={design.page} contentContainerStyle={styles.container}>
       <ScreenHeading title="Bowls" simulator={isSimulatorStatus(status)} />
+      <CloudBowls snapshot={cloudBowls} />
+      {cloudCommands?.data?.map((feeder) => <CloudFeed key={`${cloudCommands.userId}:${feeder.id}`}
+        feeder={feeder} userId={cloudCommands.userId} stale={cloudCommands.failed} />)}
       <View style={styles.stack}>
         {!integratedDetection ? <Text style={styles.text}>
           {simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}

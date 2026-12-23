@@ -4,14 +4,19 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 
 import { colors, design, FeederIcon, formatTime, ScreenHeading } from "../../components/feederDesign";
 import { usePawPlate } from "../../state/PawPlateContext";
+import { useCloudTelemetry } from "../../state/useCloudTelemetry";
+import { loadCloudHistory } from "../../services/cloudTelemetry";
 import { FEED_OUTCOME_LABELS, type HistoryEvent } from "../../services/historyStorageService";
-import { getSimulatorSchedules, isSimulatorStatus } from "../../services/pawplateApi";
+import { getConfidenceDisplayName, getFoodClassDisplayName, getSimulatorSchedules, isSimulatorStatus } from "../../services/pawplateApi";
+
+type DisplayEvent = HistoryEvent & { cloudFeeder?: string };
 
 export default function HistoryScreen() {
   const { historyEvents, clearHistory, status, refreshStatus } = usePawPlate();
   const simulator = status?.scheduled_feeding === "simulator";
   const [scheduledHistory, setScheduledHistory] = useState<HistoryEvent[]>([]);
   const [historyError, setHistoryError] = useState("");
+  const cloud = useCloudTelemetry(loadCloudHistory);
   useFocusEffect(useCallback(() => {
     let active = true;
     if (!simulator) {
@@ -32,9 +37,26 @@ export default function HistoryScreen() {
     }
     return () => { active = false; };
   }, [refreshStatus, simulator]));
-  const events = simulator ? [...historyEvents, ...scheduledHistory].sort(
+  const cloudEvents = (cloud?.data ?? []).flatMap((row): DisplayEvent[] => {
+    const bowlId = row.bowls?.position;
+    const sourceId = row.details?.source_detection_id;
+    if ((bowlId !== 1 && bowlId !== 2 && bowlId !== 3) || typeof sourceId !== "string" ||
+        typeof row.details?.food_class !== "string") return [];
+    const local = historyEvents.some((event) => event.eventType === "simulated_detection" &&
+      (event.sourceDetectionId ? event.sourceDetectionId === sourceId
+        : Date.parse(event.timestamp) === Date.parse(row.occurred_at) && event.bowlId === bowlId));
+    if (local) return [];
+    return [{
+      id: row.id, sourceDetectionId: sourceId, cloudFeeder: row.feeders?.name,
+      bowlId, eventType: "simulated_detection", timestamp: row.occurred_at,
+      detectedContent: getFoodClassDisplayName(row.details.food_class),
+      confidence: getConfidenceDisplayName(row.details.confidence ?? "unknown"),
+      status: row.status === "warning" ? "warning" : "success",
+    }];
+  });
+  const events = [...historyEvents, ...(simulator ? scheduledHistory : []), ...cloudEvents].sort(
     (a, b) => Date.parse(b.timestamp) - Date.parse(a.timestamp)
-  ) : historyEvents;
+  );
 
   const confirmClearHistory = () => {
     Alert.alert(
@@ -50,7 +72,7 @@ export default function HistoryScreen() {
   const today = new Date();
   const yesterday = new Date(today);
   yesterday.setDate(today.getDate() - 1);
-  const groups = new Map<string, HistoryEvent[]>();
+  const groups = new Map<string, DisplayEvent[]>();
   for (const event of events) {
     const date = new Date(event.timestamp);
     const key = date.toDateString();
@@ -64,6 +86,8 @@ export default function HistoryScreen() {
   return (
     <ScrollView style={design.page} contentContainerStyle={design.container}>
       <ScreenHeading title="History" simulator={isSimulatorStatus(status)} />
+      {cloud?.failed ? <Text accessibilityRole="alert" style={design.error}>{cloud.data?.length
+        ? "Cloud refresh failed. Showing saved activity." : "Cloud history unavailable."}</Text> : null}
       {simulator && historyError ? <Text accessibilityRole="alert" style={design.error}>{historyError}</Text> : null}
       {!groups.size ? <Text style={design.muted}>No feeder activity yet.</Text> : null}
       {[...groups].map(([label, rows]) => (
@@ -81,7 +105,7 @@ export default function HistoryScreen() {
   );
 }
 
-function HistoryCard({ event, last }: { event: HistoryEvent; last: boolean }) {
+function HistoryCard({ event, last }: { event: DisplayEvent; last: boolean }) {
   const feed = event.eventType === "simulated_feeding" || event.eventType === "scheduled_feeding";
   const warning = event.status === "warning";
   const eventTitle = feed ? event.feedOutcome ? FEED_OUTCOME_LABELS[event.feedOutcome] :
@@ -101,6 +125,7 @@ function HistoryCard({ event, last }: { event: HistoryEvent; last: boolean }) {
         <Text style={styles.eventSummary}>
           Bowl {event.bowlId} · {event.eventType === "scheduled_feeding" ? "Scheduled" : feed ? "Manual" : event.detectedContent}
         </Text>
+        {event.cloudFeeder ? <Text style={design.muted}>{event.cloudFeeder} · Cloud</Text> : null}
         {event.confidence ? <Text style={design.muted}>{event.confidence}</Text> : null}
         {details ? <Text style={styles.eventDetail}>{details}</Text> : null}
       </View>

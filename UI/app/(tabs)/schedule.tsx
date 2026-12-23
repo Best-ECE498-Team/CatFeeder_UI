@@ -1,6 +1,6 @@
 import { useFocusEffect } from "expo-router";
 import DateTimePicker from "@react-native-community/datetimepicker";
-import { useCallback, useRef, useState, type ComponentRef } from "react";
+import { useCallback, useRef, useState, type ComponentRef, type ReactNode } from "react";
 import { Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 
 import {
@@ -10,18 +10,26 @@ import {
 import { colors, design, FeederIcon, foodLabel, ScreenHeading } from "../../components/feederDesign";
 import { formatScheduleTime, nextFeeding } from "../../services/upcomingFeeding";
 import { usePawPlate } from "../../state/PawPlateContext";
+import { CloudSchedules } from "../../components/CloudCommands";
+import { loadCloudCommands } from "../../services/cloudCommands";
+import { useCloudTelemetry } from "../../state/useCloudTelemetry";
 
 export default function ScheduleScreen() {
+  const cloud = useCloudTelemetry(loadCloudCommands);
   const { schedules, scheduleError, addSchedule, toggleSchedule, deleteSchedule, status, refreshStatus } =
     usePawPlate();
   useFocusEffect(useCallback(() => { void refreshStatus("poll"); }, [refreshStatus]));
 
-  if (status?.scheduled_feeding === "simulator") return <SimulatorScheduleScreen />;
+  const remoteSchedules = cloud?.data?.map((feeder) => <CloudSchedules key={`${cloud.userId}:${feeder.id}`}
+    feeder={feeder} userId={cloud.userId} stale={cloud.failed} />);
+  if (status?.scheduled_feeding === "simulator") return <SimulatorScheduleScreen>{remoteSchedules}</SimulatorScheduleScreen>;
 
 
   return (
-    <ScrollView style={design.page} contentContainerStyle={styles.container}>
+    <ScrollView style={design.page} contentContainerStyle={styles.container}
+      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       <ScreenHeading title="Schedule" simulator={isSimulatorStatus(status)} />
+      {remoteSchedules}
       <Text style={styles.badge}>Prototype</Text>
       <Text style={styles.notice}>
         Schedules are currently stored in the app for interface demonstration
@@ -89,7 +97,7 @@ const emptyDraft: ScheduleDraft = { bowl_id: 1, time: "", enabled: true };
 const bowls = [1, 2, 3] as const;
 const defaultPickerTime = "08:00";
 
-export function SimulatorScheduleScreen() {
+export function SimulatorScheduleScreen({ children }: { children?: ReactNode } = {}) {
   const { bowlResults } = usePawPlate();
   const scroll = useRef<ComponentRef<typeof ScrollView>>(null);
   const [editorOpen, setEditorOpen] = useState(false);
@@ -169,8 +177,10 @@ export function SimulatorScheduleScreen() {
   };
 
   return (
-    <ScrollView ref={scroll} style={design.page} keyboardShouldPersistTaps="handled" contentContainerStyle={design.container}>
+    <ScrollView ref={scroll} style={design.page} contentContainerStyle={design.container}
+      automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
       <ScreenHeading title="Schedule" simulator />
+      {children}
       <View style={styles.upcoming}>
         <View style={design.row}>
           <FeederIcon name="calendar-check" size={22} />

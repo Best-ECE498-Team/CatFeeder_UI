@@ -12,3 +12,8 @@ Give each decision its own numbered Markdown file, such as `0001-record-a-decisi
 - [0006 Simulated thermal monitoring](0006-simulated-thermal-monitoring.md), accepted for the simulator.
 - [0007 Simulated power and battery monitoring](0007-simulated-power-monitoring.md), accepted for the simulator.
 - [0008 Simulated fault handling and recovery](0008-simulated-fault-recovery.md), accepted for the simulator.
+- [0009 Supabase feeder accounts](0009-supabase-feeder-accounts.md), implemented for milestone 3.0.
+- [0010 Simulator cloud telemetry](0010-simulator-cloud-telemetry.md), implemented for milestone 3.1.
+- [0011 Simulator remote commands](0011-simulator-remote-commands.md), implemented for milestone 3.2.
+- [0012 Persistent simulator offline sync](0012-simulator-offline-sync.md), implemented for milestone 3.3.
+- [0013 Feeder authorization and credentials](0013-feeder-authorization.md), implemented for milestone 3.4.

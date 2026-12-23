@@ -3,6 +3,9 @@ import { useCallback, useState } from "react";
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { colors, design, FeederIcon, foodLabel, formatTime, PawPlateCat, ScreenHeading } from "../../components/feederDesign";
+import { CloudStatus } from "../../components/CloudTelemetry";
+import { loadCloudStatus } from "../../services/cloudTelemetry";
+import { useCloudTelemetry } from "../../state/useCloudTelemetry";
 import { getSimulatorSchedules, type SimulatorSchedules } from "../../services/pawplateApi";
 import { nextFeeding } from "../../services/upcomingFeeding";
 import { usePawPlate } from "../../state/PawPlateContext";
@@ -11,6 +14,7 @@ import { FAULT_MESSAGES, formatTemperature, THERMAL_FAULT, useFeederDiagnostics 
 const bowls = [1, 2, 3] as const;
 
 export default function HomeScreen() {
+  const cloudStatus = useCloudTelemetry(loadCloudStatus);
   const { bowlResults, connectionState, status, statusError, refreshStatus, isStatusLoading, refreshSimulatorDetections } = usePawPlate();
   const { now, simulator, hardware, thermal, faults, temperaturesAreStale, batteryLevel,
     powerIsFresh, powerWarning, faultStatusIsStale, lastReportedFaults } = useFeederDiagnostics();
@@ -89,6 +93,7 @@ export default function HomeScreen() {
           {thermalWarning ? <Text style={design.error}>{thermalWarning}</Text> : null}
         </View>
       ) : null}
+      <CloudStatus snapshot={cloudStatus} />
       <View style={[design.card, styles.metrics]}>
         <View style={styles.metric}>
           <FeederIcon name="snowflake" />

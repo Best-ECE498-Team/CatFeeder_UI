@@ -2,11 +2,13 @@
 
 State checked December 20, 2026.
 
+The [PawPlate milestone roadmap](docs/plans/PawPlate_Milestone_Roadmap.md) is authoritative for milestone numbering, sequence, and progress. The [technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md) retains the implementation tasks and verification criteria.
+
 ## Repositories and deployment
 
 | Component | Location | Current state |
 | --- | --- | --- |
-| Expo app and Pi backend source | `E:\git\CatFeeder_UI`, app in `UI/` | Local and remote `main` are at `e23b751` with simulator PR #6 and UI PR #7 merged. Milestone 3.0 source reconciliation is on `20261220-Pi_Backend_Deployment`. |
+| Expo app and Pi backend source | `E:\git\CatFeeder_UI`, app in `UI/` | Local and remote `main` are at `42461f4` with simulator PR #6, UI PR #7, and backend deployment PR #8 merged. The Supabase integration branch starts at this revision. |
 | STM32 firmware | `E:\git\CatFeeder_Firmware` (`../CatFeeder_Firmware`) | `main` at `58b3ac8`, clean. Treat this repository as a read-only hardware dependency. |
 | Raspberry Pi backend | `pawplate@PawPlate.local`, project in `~/PawPlate`, FastAPI sources in `~/PawPlate/backend` | Port 8000 runs the reconciled production gateway from local checkpoint `2c41019`. The live API remains reachable from Windows with the same route schema, status fields, and saved detection. The isolated simulator remains on port 8001. |
 
@@ -115,13 +117,13 @@ Home, Bowls, Schedule, History, Settings, and Diagnostics now follow the [Figma 
 
 Home shows upcoming simulator schedules, saved bowl results, compact telemetry, and active or last-reported faults. Diagnostics displays sensor freshness, power, controller and API connectivity, and guarded simulator recovery. The UI shows saved scan times and recorded scan and feed outcomes. Current tray position and power and schedule-edit history require additional API fields. Bowls retains scan, refresh, feed, and pending-feed checks. A confirmed empty saved result disables Feed until a subsequent scan updates it. Schedule retains the existing local demo flow and simulator CRUD. The live Pi backend and firmware were untouched.
 
-All 30 UI regression tests passed. TypeScript and Android and iOS Expo exports passed after reinstalling from the project lockfile. Local browser verification used read-only API fixtures. It exercised all six screens at a 390 px viewport, checked the five main tabs for horizontal overflow at 320 px, and verified both Diagnostics entry and return paths. The 34 bundled SVG files were checked against their source references. Expo Go phone checks and physical testing remain pending.
+All 30 UI regression tests passed. TypeScript and Android and iOS Expo exports passed after reinstalling from the project lockfile. Local browser verification used read-only API fixtures. It exercised all six screens at a 390 px viewport, checked the five main tabs for horizontal overflow at 320 px, and verified both Diagnostics entry and return paths. The 34 bundled SVG files were checked against their source references. The full simulator phone checklist and physical testing remain pending.
 
 The 2.9 polish aligns the six page headings and simulator badges. Home’s **Next feeding** control opens Schedule. The schedule editor offers a native time picker in Expo Go and keeps direct HH:MM entry. The selected clock time is saved in the schedule’s displayed time zone, regardless of the phone’s time zone. Bowls shows feeding progress and outcomes beside the selected bowl. **Check feed result** still retrieves the original request. History separates the outcome title, time, and details, including previously saved feed messages.
 
 Release verification passed all 30 UI regressions, TypeScript, and Android and iOS Expo exports. Read-only HTTP checks passed against the isolated simulator for status, schedules, and saved detections. Milestone 2.9 builds on the simulator backend already merged into `main` in [PR #6](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/6). On the phone, reload Expo Go, open Schedule from Home, and check that a time chosen in **Pick time** matches the saved schedule. Then try a simulator feed and compare the bowl’s outcome and the History entry. Native picker interaction and physical testing remain pending.
 
-### Milestone 3.0 · Raspberry Pi backend source
+### Backend preparation A · Raspberry Pi backend source
 
 Imported `analyze_food.py`, `camera_capture.py`, `image_processing.py`, and the interactive `test_capture_analyze.py`. All four match the Pi and both historical source backups byte for byte. Verified all five files in the pre-telemetry manifest and all seven files in the post-telemetry manifest. The candidate retains `main`'s recorder, telemetry, simulator routes, and guards. The four live production routes were inventoried read-only. The existing `raspberry_pi_ip` status field now accepts `PAWPLATE_PI_IP` from the service environment and defaults to an empty string.
 
@@ -129,9 +131,9 @@ The [backend setup and isolation guide](backend/README.md) records the Pi's Pyth
 
 Pi-native production startup passed on `127.0.0.1:8002` from a disposable `/tmp/pawplate-milestone-3-0.*` directory and separate home. All eight staged files matched their transfer hashes and the Pi virtual environment matched the declared versions. The candidate matched the live API's four routes and status keys, returned 404 for a fresh home, rejected an invalid scan with 422, and returned a synthetic saved result. Port 8002 was closed and the temporary directory removed after the test. The original listeners on ports 8000 and 8001 were unchanged and the live API still responded. Physical camera, UART, and cloud classification remain outside this verification.
 
-### Milestone 3.1 · Live Pi backend deployment
+### Backend preparation B · Live Pi backend deployment
 
-Checkpointed milestone 3.0 locally as `2c41019`. With explicit approval, deployed that revision's `app.py`, `temperature_telemetry.py`, and `bowl_positioning.py` to `~/PawPlate/backend`. The existing camera, image processing, and classifier modules already matched the checkpoint. The deploy restarted the existing Uvicorn command with the original venv, working directory, and bind on port 8000. It kept the previous display address through `PAWPLATE_PI_IP`. The original process was launched from a shell. Its replacement runs detached, and no boot service was configured.
+Checkpointed backend preparation A as `2c41019`. With explicit approval, deployed that revision's `app.py`, `temperature_telemetry.py`, and `bowl_positioning.py` to `~/PawPlate/backend`. The existing camera, image processing, and classifier modules already matched the checkpoint. The deploy restarted the existing Uvicorn command with the original venv, working directory, and bind on port 8000. It kept the previous display address through `PAWPLATE_PI_IP`. The original process was launched from a shell. Its replacement runs detached, and no boot service was configured. Earlier CLI work called preparations A and B 3.0 and 3.1. The authoritative roadmap reserves those milestone numbers for database integration and telemetry synchronization. [Deployment PR #8](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/8)
 
 Both historical backups were reverified before deployment. The new source rollback backup is `~/PawPlate-backups/backend-deployment-3.1.a8aqx2fz`. Its five source hashes were checked before restart. The backup also contains the replacement process's `startup.log`. Rollback would restore the original `app.py` and `temperature_telemetry.py`, remove the newly added `bowl_positioning.py`, and relaunch the previous Uvicorn command. Rollback was unnecessary.
 
@@ -139,7 +141,55 @@ Verified identical OpenAPI operations, root and status responses apart from the 
 
 Live Expo Go connectivity passed. Windows verified that the Android and iOS bundles served by Metro on port 8082 use the production Pi API on port 8000. Production `GET /status` and `GET /latest-detection` passed. The separate simulator Metro session on port 8081 still serves Android and iOS bundles configured for the isolated simulator on port 8001. All 30 UI tests and TypeScript passed on the deployment branch. Verification used read-only requests and exercised no physical actuators.
 
+### Phase 3 · Supabase integration
+
+Milestone 3.0 authentication and database integration is implemented on `20261220-Supabase_Integration` against Group 53’s existing project `drliomxpvhebeixybzxf`. The November 15–17 Codex rolls were unavailable locally. The branch `20261115-Supabase_Authentication_Backend` and the original Expo authentication source did not turn up in the available local Git history, session index, or artifacts. The live migration history contains the original `20261117013751_pawplate_auth_backend_foundation` SQL in `supabase_migrations.schema_migrations.statements`. [Integration decision and setup](docs/adr/0009-supabase-feeder-accounts.md)
+
+On December 20 the project API reported `ACTIVE_HEALTHY`, the issues service reported hibernation, and MCP returned PostgreSQL `28P01` for `postgres`. The signed-in Dashboard SQL Editor then ran `select 1` and the catalog queries successfully. MCP subsequently passed the same probe and listed migration history. The failure’s cause was unconfirmed. [Group 53 SQL Editor](https://supabase.com/dashboard/project/drliomxpvhebeixybzxf/sql/new)
+
+Live catalog queries confirmed RLS on all six public tables and no anonymous CRUD privileges on them. `feeders.owner_id` references `auth.users.id`, and the policies use `auth.uid()` to limit access to the owner's feeder, bowls, schedules, detections, and events. Profiles are self-scoped. Schedule insert and update check ownership of the target feeder, and a composite foreign key ties each schedule to a bowl on that feeder. Authenticated users can update only the feeder name on `feeders`, and can read bowls, detections, and events through their owner policies.
+
+Settings now supports email/password sign-in, native session storage, sign-out, and reads of owned feeders and recent cloud activity. The live two-account check used the app’s Supabase client and two disposable Auth users. It verified owner reads and disabled schedule writes, denial of the second account’s reads and schedule writes, session restoration, and access loss after sign-out. Cleanup confirmed zero remaining test users, profiles, feeders, bowls, events, and schedules. The UI suite, TypeScript, and configured Android and iOS exports passed. The phone sign-in and relaunch walkthrough remains open. Milestone 3.1 telemetry synchronization is tracked separately. [T04–T06 and AC-03](docs/plans/pawplate-milestones.md#t04-agree-on-supabase-and-schedule-ownership)
+
+### Milestone 3.1 · Simulator telemetry synchronization
+
+The isolated simulator publishes status and saved food detections to Group 53’s existing Supabase database. It uses a development feeder with three assigned bowls. Home shows the synced status, Bowls shows the latest cloud result per bowl, and History matches local and cloud scans by source detection ID. Database writes run in the simulator background worker. [Setup and verification](docs/adr/0010-simulator-cloud-telemetry.md)
+
+The approved Pi tests staged a disposable copy under `/tmp/pawplate-m31.*`. The 46-test Linux suite passed on port 18311. The live test on port 18312 verified a scan saved during an interrupted upload, one matching detection and History event after reconnect, and a status update under the same row ID. A second signed-in owner session saw the same activity. The non-owner account saw no telemetry for that feeder. Both temporary directories were removed. The suite confirmed the existing listeners on ports 8000 and 8001. A final SSH check after the live test was blocked by failure to resolve `PawPlate.local`.
+
+The disposable feeder and its records were removed. A Pi DNS failure interrupted Auth account cleanup, which was completed separately against the two exact test users. A fresh Dashboard reload confirmed deletion of the temporary key and showed both existing default keys. The immediate gateway probe still returned HTTP 200. The local key file was removed, so gateway rejection was unverified. All 31 UI tests, TypeScript, and Android and iOS Expo exports passed. On-device verification remains open. No database migration was needed.
+
+### Milestone 3.2 · Simulator remote commands
+
+The signed-in feeder owner can request a remote feed from Bowls and create, edit, enable, disable, or delete a remote schedule from Schedule. The applied Supabase migration adds an owner-scoped request ledger and a service-only claim function. The simulator opts in with `PAWPLATE_SIM_REMOTE_COMMANDS=1` and reuses the existing food checks and feeding interlocks. Existing schedules retain their previous behavior. [Remote command design and setup](docs/adr/0011-simulator-remote-commands.md)
+
+The live Pi test against Group 53 completed one manual feed after concurrent submissions and one scheduled feed. Restart and retry produced no third feed. The second account could neither submit nor read the owner’s requests or edit the schedule. Live SQL assertions also verified rejection for non-development feeders and no replay after a lost claim. The 49-test Linux suite, 32 UI tests, TypeScript, Android and iOS Expo exports, and `git diff --check` passed. The original Pi services were still listening after the live test. The disposable accounts, feeder data, and staging directories were removed. The Dashboard confirmed deletion of the temporary key and retained both existing default keys. The Data API rejection probe remained inconclusive during the verification window. The ignored local key file was removed. On-device and physical feeder verification remain open.
+
+### Milestone 3.3 · Simulator offline synchronization
+
+Start the simulator with `--state-dir` to retain scan files, cloud delivery receipts, and feeding outcomes across restarts. On reconnect the worker repeats unacknowledged writes with their original IDs. It can report a locally confirmed outcome after restart without initiating a feed. Existing command expiry and the no-replay rule remain in effect. [Setup and recovery design](docs/adr/0012-simulator-offline-sync.md)
+
+The approved isolated Pi suite passed all 51 backend tests on a separate loopback port. The outage test retained two scan files and one confirmed feed outcome, restarted while the endpoint was offline, simulated lost replies after cloud commits, and verified one row per detection and event plus one confirmed outcome. A further restart sent no acknowledged records again and started no feed. The endpoint was a local Data API stand-in. Existing Group 53 role grants were checked read-only. All 32 UI tests, TypeScript, Android and iOS exports, and `git diff --check` passed.
+
+### Milestone 3.4 · Feeder authorization and credential handling
+
+The live Group 53 database passed rollback-only checks for anonymous access, owner and non-owner reads, schedule writes, worker-only claims, and ownership transfer. After transfer, the former owner's pending request expired and the former owner's schedule stayed ineligible. No fixture accounts remained. Expo now rejects a server key or an untrusted project URL before bundling, and the cloud-backed simulator launcher requires a loopback bind. Configured Android and iOS bundles and the available source history had no matching privileged credential patterns. [Security design and verification](docs/adr/0013-feeder-authorization.md)
+
+The dependency audits now report zero findings for the candidate npm and Python trees. The updated Pillow 13.0.0 pin passed the normal image pipeline smoke test. All 52 isolated Pi backend tests, 33 UI tests, TypeScript, Android and iOS exports, and git diff checks passed. The isolated Pi test files were removed and the original listeners remained available.
+
+The running Pi virtual environment still contains Pillow 12.3.0. Its upgrade requires a separate deployment. Supabase leaked-password protection remains unavailable on the project's Free plan. On-device verification remains open.
+
+### Milestone 3.5 · Remote end-to-end testing
+
+The isolated Pi simulator and live Group 53 project passed two-account sign-in and feeder isolation, status and detection delivery, concurrent manual requests with the same ID, and schedule creation, editing, execution, disabling, and deletion. The simulator lost cloud connectivity after accepting a manual request, stored the result and an offline scan, and restarted with both records intact. Reconnection delivered one outcome and one detection with its matching history entry despite dropped responses after cloud commits. Retrying the manual request and restarting after the scheduled feed did not produce additional feeds. Live SQL rollback checks also passed for ownership transfer and expiry.
+
+All 52 Linux backend tests, 33 UI tests, TypeScript, and Android and iOS exports passed. Bundle inspection found no privileged credential patterns. Both disposable Pi directories were removed, both existing Pi listeners were still available, and a database query confirmed zero fixture rows. The [Expo Go manual checklist](docs/verification/expo-go-milestone-3-5.md) covers Android and iOS. The iPhone 16 results are recorded below.
+
+The dedicated test key was deleted from the Supabase Dashboard. Its absence was confirmed after reload, and both default keys remained listed. The Data API still returned HTTP 200 for a worker-only RPC scoped to the deleted test feeder. Repeated Data API reads also returned HTTP 200 during the post-deletion check, so gateway enforcement of the revocation remains unverified. The ignored local credential file was removed. [Supabase API key removal](https://supabase.com/docs/guides/security/rotate-leaked-api-keys)
+
+On iPhone 16 with Expo Go, the owner signed in and saw the simulator status card. Supabase recorded one completed manual feed and one completed scheduled feed. The user confirmed Wi-Fi loss and recovery and reported that the non-owner account showed no cloud feeder data or controls. During the phone session, the isolated simulator retained a Bowl 3 scan across an offline restart and delivered one scan and one matching history entry after reconnection. A database check found no remaining remote schedule for the test feeder. The user confirmed on iPhone that the recovered Bowl 3 result was unchanged after restarting Expo Go. The test simulator and scratch directory were removed, and Supabase reported zero remaining test accounts or fixture rows. A refreshed Dashboard confirmed deletion of this phone test's dedicated key and showed both default keys still listed. Data API rejection of this deleted key was not tested.
+
 ### Other pending work
 
 1. Confirm the actual Pi UART device and service configuration, the matching STM32 firmware, and sensor validity. Then compare a phone reading with the STM32 diagnostic value and verify board-disconnect behavior while the Pi and camera remain available. [Telemetry plan](docs/plans/temperature-telemetry.md)
-2. Resolve responsibility for Supabase synchronization and real scheduled feeding before implementing those flows. [PawPlate milestones](docs/plans/pawplate-milestones.md)
+2. Resolve production telemetry deployment and real schedule execution before integrating the physical feeder. [Technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md)

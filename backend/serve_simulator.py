@@ -1,6 +1,7 @@
-"""Run the feeding and food detection simulator without physical devices or cloud services."""
+"""Run the feeding and food detection simulator with optional cloud telemetry."""
 
 import argparse
+import fcntl
 import os
 from pathlib import Path
 import re
@@ -8,14 +9,32 @@ import select
 import signal
 import subprocess
 import sys
+from contextlib import contextmanager
 from tempfile import TemporaryDirectory
 
 import uvicorn
+from simulator_cloud import validate_cloud_bind
 
 
 def terminate(signum, frame):
     # Uvicorn restores this handler before replaying SIGTERM.
     raise SystemExit(0)
+
+
+@contextmanager
+def simulator_home(state_dir):
+    if state_dir is None:
+        with TemporaryDirectory(prefix="pawplate-simulator-") as home:
+            yield home
+        return
+    state_dir = state_dir.resolve()
+    state_dir.mkdir(parents=True, exist_ok=True)
+    with (state_dir / ".simulator.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit("Another simulator is already using this state directory") from None
+        yield str(state_dir)
 
 
 def main():
@@ -25,11 +44,16 @@ def main():
     parser.add_argument("--scenario", choices=("healthy", "heat-fault", "silence"), default="healthy")
     parser.add_argument("--timezone", default="UTC", help="IANA time zone for daily schedules.")
     parser.add_argument("--schedule-db", type=Path, help="Use a dedicated SQLite file to retain schedules and runs.")
+    parser.add_argument("--state-dir", type=Path, help="Retain simulator scans and pending cloud writes across restarts.")
     parser.add_argument("--detection-scenario", choices=("healthy", "empty", "unclear", "position-faults"), default="healthy")
     parser.add_argument("--thermal", choices=("nominal", "faults", "overheat"), default="nominal")
     parser.add_argument("--power", choices=("nominal", "outage", "bms-fault"), default="nominal")
     parser.add_argument("--fault", choices=("communication", "actuator", "sensor", "thermal", "power"))
     args = parser.parse_args()
+    try:
+        validate_cloud_bind(args.host)
+    except ValueError as error:
+        parser.error(str(error))
     signal.signal(signal.SIGTERM, terminate)
 
     script = Path(__file__).with_name("simulate_telemetry.py")
@@ -40,7 +64,7 @@ def main():
                "--thermal", thermal, "--power", power]
     if args.fault in ("communication", "actuator"):
         command += ["--fault", args.fault]
-    with TemporaryDirectory(prefix="pawplate-simulator-") as home, subprocess.Popen(
+    with simulator_home(args.state_dir) as home, subprocess.Popen(
         command, stdout=subprocess.PIPE, start_new_session=True
     ) as simulator:
         try:

@@ -2,6 +2,7 @@ import { router } from "expo-router";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Constants from "expo-constants";
 
+import { CloudAccountCard } from "../../components/CloudAccountCard";
 import { ConnectionStatus } from "../../components/ConnectionStatus";
 import { colors, design, FeederIcon, ScreenHeading } from "../../components/feederDesign";
 import { PI_API_BASE_URL } from "../../constants/api";
@@ -24,7 +25,12 @@ export default function SettingsScreen() {
   );
 
   return (
-    <ScrollView style={design.page} contentContainerStyle={design.container}>
+    <ScrollView
+      style={design.page}
+      contentContainerStyle={design.container}
+      automaticallyAdjustKeyboardInsets
+      keyboardShouldPersistTaps="handled"
+    >
       <ScreenHeading title="Settings" simulator={simulator} />
       <View style={[design.card, styles.connection]}>
         <View style={design.row}>
@@ -63,6 +69,7 @@ export default function SettingsScreen() {
           <Text style={styles.clear}>Clear history</Text>
         </Pressable>
       </View>
+      <CloudAccountCard />
       <Text style={styles.footer}>PawPlate {Constants.expoConfig?.version || "1.0.0"}</Text>
     </ScrollView>
   );
