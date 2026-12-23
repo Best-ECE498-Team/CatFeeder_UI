@@ -91,8 +91,8 @@ class ManualFeeding:
 
 @router.post("")
 def start_feed(feed: FeedRequest, request: Request):
-    if feed.request_id.startswith("s-"):
-        raise HTTPException(422, "This request ID prefix is reserved for scheduled feeds.")
+    if feed.request_id.startswith(("s-", "r-")):
+        raise HTTPException(422, "This request ID prefix is reserved for queued feeds.")
     return request.app.state.manual_feeding.start(feed.request_id, feed.bowl_id)
 
 

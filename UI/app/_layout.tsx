@@ -3,11 +3,13 @@ import { Stack } from "expo-router";
 import { VideoView, useVideoPlayer } from "expo-video";
 import { Animated, StyleSheet, View } from "react-native";
 
+import { useCloudSessionRefresh } from "../services/cloudSession";
 import { PawPlateProvider } from "../state/PawPlateContext";
 
 const loadingVideo = require("../assets/images/pawplate_loading_screen.mp4");
 
 export default function RootLayout() {
+  useCloudSessionRefresh();
   const [isLoading, setIsLoading] = useState(true);
   const opacity = useRef(new Animated.Value(0)).current;
   const hasHiddenLoading = useRef(false);

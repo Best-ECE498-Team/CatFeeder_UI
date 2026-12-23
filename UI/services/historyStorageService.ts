@@ -17,6 +17,7 @@ export const FEED_OUTCOME_LABELS = {
 
 export type HistoryEvent = {
   id: string;
+  sourceDetectionId?: string;
   bowlId: BowlId;
   eventType: "food_detection" | "simulated_detection" | "simulated_feeding" | "scheduled_feeding";
   detectedContent: string;
@@ -38,6 +39,7 @@ export function createDetectionHistoryEvent(
 
   return {
     id: `${timestamp}-${bowlId}-${Date.now()}`,
+    sourceDetectionId: detection.detectionId,
     bowlId,
     eventType: detection.detectionSource === "simulator" ? "simulated_detection" : "food_detection",
     detectedContent: getFoodClassDisplayName(detection.analysis.foodClass),

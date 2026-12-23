@@ -27,6 +27,8 @@ if SIM_MANUAL_FEEDING:
     from fault_status import recover_feeder, report_faults
     from feeding_schedules import FeedingSchedules, router as schedules_router
     from manual_feeding import ManualFeeding, router as feeding_router
+    from simulator_cloud import SimulatorCloudSync
+    from simulator_commands import SimulatorCommands
 else:
     from analyze_food import analyze_food_image
     from camera_capture import capture_food_image
@@ -35,6 +37,10 @@ else:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    cloud = SimulatorCloudSync.from_environment(RESULTS_DIR, get_status) if SIM_MANUAL_FEEDING else None
+    remote_commands = SIM_MANUAL_FEEDING and os.getenv("PAWPLATE_SIM_REMOTE_COMMANDS") == "1"
+    if remote_commands and cloud is None:
+        raise ValueError("Simulator remote commands require the simulator Supabase settings")
     if SIM_BOWL_POSITIONING or SIM_MANUAL_FEEDING:
         positioner = SimulatedBowlPositioner(UART_PORT, simulated_thermal=SIM_THERMAL, simulated_power=SIM_POWER,
                                             simulated_faults=SIM_MANUAL_FEEDING and SIM_FAULTS)
@@ -47,6 +53,8 @@ async def lifespan(application: FastAPI):
     schedules = None
     if SIM_MANUAL_FEEDING:
         application.state.manual_feeding = ManualFeeding(worker, detection_lock, check_food_before_feed)
+        if remote_commands:
+            cloud.commands = SimulatorCommands(cloud, application.state.manual_feeding)
         schedules = FeedingSchedules(
             os.getenv("PAWPLATE_SIM_SCHEDULE_DB") or RESULTS_DIR / "schedules.sqlite3",
             os.getenv("PAWPLATE_SIM_TIMEZONE", "UTC"), application.state.manual_feeding,
@@ -57,8 +65,12 @@ async def lifespan(application: FastAPI):
     try:
         if schedules is not None:
             schedules.start()
+        if cloud is not None:
+            cloud.start()
         yield
     finally:
+        if cloud is not None and cloud.thread.is_alive():
+            cloud.stop()
         if schedules is not None:
             schedules.stop()
         application.state.bowl_positioner = None
@@ -280,7 +292,10 @@ def check_food_before_feed(bowl):
 def write_detection(path, data):
     temp = path.with_suffix(".tmp")
     try:
-        temp.write_text(data, encoding="utf-8")
+        with temp.open("w", encoding="utf-8") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
         temp.replace(path)
     finally:
         temp.unlink(missing_ok=True)
@@ -413,10 +428,7 @@ def classify_bowl(bowl_id):
             )
         )
 
-        result_path.write_text(
-            formatted_result,
-            encoding="utf-8",
-        )
+        write_detection(result_path, formatted_result)
 
         # Both simulator read routes share a single atomic snapshot.
         if SIM_MANUAL_FEEDING:

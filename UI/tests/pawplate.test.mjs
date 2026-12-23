@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { setImmediate } from "node:timers/promises";
@@ -17,6 +18,9 @@ const mockModules = {
   "@react-native-async-storage/async-storage": `export { storage as default } from '${harness}';`,
   "expo-router": `export { useFocusEffect } from '${harness}'; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
   "expo-image": `export const Image = "Image";`,
+  "expo-crypto": `export { randomUUID } from 'node:crypto';`,
+  "expo-secure-store": `export { storage as default } from '${harness}';`,
+  "react-native-url-polyfill/auto": "",
   "@react-native-community/datetimepicker": `export default "DateTimePicker";`,
   "expo-constants": `export default { expoConfig: { version: "1.0.0" } };`,
   "react-native": `export { AppState } from '${harness}'; export const Alert = { alert() {} }; export const Platform = { OS: "ios" }; export const useWindowDimensions = () => ({ width: 390, fontScale: 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
@@ -63,11 +67,77 @@ const { detectFood, getPawPlateStatus } = await import("../services/pawplateApi.
 const { loadSavedBowlResults, saveBowlResults } = await import("../services/bowlStorageService.ts");
 const { loadHistoryEvents } = await import("../services/historyStorageService.ts");
 const { loadSchedules, saveSchedules } = await import("../services/scheduleStorageService.ts");
+const { createCloudClient } = await import("../services/cloudAccount.ts");
+const { loadCloudBowls, loadCloudHistory, loadCloudStatus } = await import("../services/cloudTelemetry.ts");
+const { resolveRemoteFeed } = await import("../services/cloudCommands.ts");
+const { CloudSchedules } = await import("../components/CloudCommands.tsx");
 
 const bowlKey = "pawplate:bowl-results:v1";
 const historyKey = "pawplate:history:v1";
 const scheduleKey = "pawplate:schedules:v1";
 const existingSchedule = { id: "existing", bowlId: 1, time: "8:00 AM", enabled: true };
+
+test("Expo refuses a server key or an untrusted Supabase URL before bundling", () => {
+  const key = "sb_secret_test_only_not_a_real_key";
+  const check = (url, credential) => spawnSync(process.execPath, [
+    "-e", "require('./app.config.js')({config: {}})",
+  ], {
+    cwd: new URL(appRoot),
+    encoding: "utf8",
+    env: { ...process.env, EXPO_PUBLIC_SUPABASE_URL: url, EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: credential },
+  });
+  const secret = check("https://test.supabase.co", key);
+  assert.notEqual(secret.status, 0);
+  assert.match(secret.stderr, /must contain a Supabase publishable key/);
+  assert.ok(!secret.stderr.includes(key));
+  assert.notEqual(check("https://test.supabase.co.example.org", "sb_publishable_fixture").status, 0);
+  assert.equal(check("https://test.supabase.co", "sb_publishable_fixture").status, 0);
+  assert.equal(check("", "").status, 0);
+});
+
+test("remote feeding retries the same ID and checks an expired attempt without submitting", async (t) => {
+  const writes = [];
+  t.mock.method(globalThis, "fetch", async (_input, init) => {
+    if (init.method === "POST") {
+      writes.push(JSON.parse(init.body));
+      if (writes.length === 1) return Response.json({ message: "lost response" }, { status: 503 });
+      return new Response(null, { status: 201 });
+    }
+    return Response.json([{ id: "request-id", bowl_id: "bowl-id", status: "completed" }]);
+  });
+  const client = createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false });
+  const attempt = { id: "request-id", bowl_id: "bowl-id", issuedAt: Date.now() };
+  await assert.rejects(resolveRemoteFeed(client, "feeder-id", "owner-id", attempt));
+  assert.equal((await resolveRemoteFeed(client, "feeder-id", "owner-id", attempt)).status, "completed");
+  assert.equal((await resolveRemoteFeed(client, "feeder-id", "owner-id", { ...attempt, issuedAt: 0 })).status, "completed");
+  assert.deepEqual(writes, Array(2).fill({
+    id: "request-id", feeder_id: "feeder-id", bowl_id: "bowl-id", requested_by: "owner-id",
+  }));
+});
+
+test("cloud telemetry reads saved status, the latest result per bowl, and scan history", async (t) => {
+  const reads = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    reads.push(url);
+    if (url.pathname.endsWith("/bowls")) {
+      return Response.json([{ position: 2, food_detections: [{ food_class: "stew_wet_food_bowl" }] }]);
+    }
+    if (url.searchParams.get("event_type") === "eq.simulator_status") {
+      return Response.json([{ details: JSON.stringify({ hardware: { board_link: "online" } }) }]);
+    }
+    return Response.json([{ details: JSON.stringify({ source_detection_id: "scan-id" }) }, { details: "invalid" }]);
+  });
+  const client = createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false });
+  const signal = new AbortController().signal;
+  assert.equal((await loadCloudStatus(client, signal))[0].details.hardware.board_link, "online");
+  assert.equal((await loadCloudBowls(client, signal))[0].food_detections[0].food_class, "stew_wet_food_bowl");
+  const rows = await loadCloudHistory(client, signal);
+  assert.equal(rows[0].details.source_detection_id, "scan-id");
+  assert.equal(rows[1].details, null);
+  assert.equal(reads[1].searchParams.get("food_detections.limit"), "1");
+  assert.equal(reads[2].searchParams.get("event_type"), "eq.simulator_detection");
+});
 
 function detection(fields = {}) {
   return {
@@ -246,6 +316,26 @@ test("an empty saved bowl disables Feed while keeping Scan available after a ref
   assert.equal(feed.props.disabled, true);
   assert.match(feed.props.accessibilityLabel, /Rescan after refilling/);
   assert.equal(scan.props.disabled, false);
+});
+
+test("remote schedule save explains an invalid time or missing time zone", () => {
+  const feeder = { id: "test", name: "Test feeder", bowls: [{ id: "bowl", position: 1 }],
+    simulator_feed_requests: [], feeding_schedules: [] };
+  const screen = mountScreen(() => CloudSchedules({ feeder, userId: "owner", stale: false }));
+  const action = (title) => findNode(screen.read(), (node) => node.props?.title === title);
+  const field = (label) => findNode(screen.read(), (node) => node.props?.accessibilityLabel === label);
+  action("Add remote daily schedule").props.onPress();
+  const save = () => {
+    const button = action("Save remote schedule");
+    assert.equal(button.props.disabled, false);
+    button.props.onPress();
+  };
+  save();
+  assert(screenText(screen.read()).some((label) => label.includes("Enter a 24-hour time")));
+  field("Remote feeding time").props.onChangeText("9:30");
+  field("Remote feeding time zone").props.onChangeText(" ");
+  save();
+  assert(screenText(screen.read()).some((label) => label.includes("Enter a time zone")));
 });
 
 test("the simulator schedule screen creates, edits, disables, and deletes wireless schedules", async (t) => {

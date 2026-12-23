@@ -1,4 +1,5 @@
 import concurrent.futures
+import os
 import subprocess
 import sys
 import time
@@ -15,15 +16,19 @@ from temperature_telemetry import frame
 
 
 @contextmanager
-def api(scenario, detection_scenario="healthy", thermal_scenario="nominal", power_scenario="nominal", fault=None):
-    script = Path(__file__).with_name("serve_simulator.py")
+def api(scenario, detection_scenario="healthy", thermal_scenario="nominal", power_scenario="nominal", fault=None,
+        *, state_dir=None, launcher="serve_simulator.py"):
+    script = Path(__file__).with_name(launcher)
+    port = int(os.getenv("PAWPLATE_TEST_SIM_PORT", "8001"))
     command = [sys.executable, "-B", script, "--scenario", scenario, "--detection-scenario", detection_scenario,
-               "--thermal", thermal_scenario, "--power", power_scenario]
+               "--thermal", thermal_scenario, "--power", power_scenario, "--port", str(port)]
     if fault is not None:
         command += ["--fault", fault]
+    if state_dir is not None:
+        command += ["--state-dir", str(state_dir)]
     with subprocess.Popen(command) as process:
         try:
-            with httpx.Client(base_url="http://127.0.0.1:8001", timeout=8, trust_env=False) as client:
+            with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=8, trust_env=False) as client:
                 for _ in range(60):
                     if process.poll() is not None:
                         raise AssertionError("Simulator API startup failed")
@@ -34,7 +39,7 @@ def api(scenario, detection_scenario="healthy", thermal_scenario="nominal", powe
                         continue
                     if response.json().get("manual_feeding") == "simulator":
                         break
-                    raise AssertionError("Port 8001 is already serving a different API")
+                    raise AssertionError(f"Port {port} is already serving a different API")
                 else:
                     raise AssertionError("Simulator API did not become ready")
                 yield client
