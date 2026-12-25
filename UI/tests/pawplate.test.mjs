@@ -11,24 +11,50 @@ import { AppState, mountProvider, mountScreen, storage } from "./providerHarness
 const appRoot = new URL("../", import.meta.url).href;
 const harness = new URL("./providerHarness.mjs", import.meta.url).href;
 const routes = [];
-const testRouter = { push: (target) => routes.push(target), navigate: (target) => routes.push(target) };
+const alerts = [];
+globalThis.pawPlateTestAlerts = alerts;
+const testRouter = { replace: (target) => routes.push(target), push: (target) => routes.push(target), navigate: (target) => routes.push(target), canGoBack: () => false };
 const nativeComponents = ["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Switch", "Text", "TextInput", "View"];
 const mockModules = {
   react: `export * from '${harness}';`,
   "@react-native-async-storage/async-storage": `export { storage as default } from '${harness}';`,
-  "expo-router": `export { useFocusEffect } from '${harness}'; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
+  "expo-router": `export { useFocusEffect } from '${harness}'; export const useIsFocused = () => true; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
   "expo-image": `export const Image = "Image";`,
+  "react-native-safe-area-context": `export const SafeAreaView = "SafeAreaView";`,
+  "panelui-native/theme": `export const PanelUITheme = { setTheme(theme) { globalThis.pawPlateTestColorScheme = theme; globalThis.pawPlateTestThemeOverride = true; } };`,
+  "panelui-native/components/switch": `export const Switch = "Switch";`,
+  "panelui-native/components/badge": `export const Badge = "Badge";`,
+  "panelui-native/components/kpi": `export const Kpi = Object.assign(({ children }) => children, { Title: "Text" });`,
+  "panelui-native/components/progress": `export const Progress = "Progress";`,
+  "react-native-reanimated": `export default { View: "AnimatedView" }; export const useReducedMotion = () => globalThis.pawPlateReduceMotion ?? false;`,
+  "panelui-native/components/bottom-sheet": `export const BottomSheet = Object.assign(({ open, children }) => open ? children : null, { Content: "Content", Body: "Body" });`,
+  "react-native-svg": `export default "Svg"; export const Circle = "Circle"; export const Path = "Path";`,
+  uniwind: `export const Uniwind = {
+    get currentTheme() { return globalThis.pawPlateTestColorScheme ?? "light"; },
+    get hasAdaptiveThemes() { return !globalThis.pawPlateTestThemeOverride; },
+    setTheme(theme) { globalThis.pawPlateTestColorScheme = theme; globalThis.pawPlateTestThemeOverride = true; },
+  }; export const useUniwind = () => ({ theme: Uniwind.currentTheme });`,
   "expo-crypto": `export { randomUUID } from 'node:crypto';`,
   "expo-secure-store": `export { storage as default } from '${harness}';`,
   "react-native-url-polyfill/auto": "",
-  "@react-native-community/datetimepicker": `export default "DateTimePicker";`,
+  "panelui-native/components/time-picker": `export const TimePicker = "TimePicker";`,
+  "panelui-native/components/toggle-button": `export const ToggleButtonGroup = "ToggleButtonGroup"; export const ToggleButton = "ToggleButton";`,
   "expo-constants": `export default { expoConfig: { version: "1.0.0" } };`,
-  "react-native": `export { AppState } from '${harness}'; export const Alert = { alert() {} }; export const Platform = { OS: "ios" }; export const useWindowDimensions = () => ({ width: 390, fontScale: 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
+  "cloud-session": `export let cloudClient = null; export function setClient(client) { cloudClient = client; }`,
+  "feeder-primitives": `export const FeederCard = "View"; export const FeederButton = "Pressable"; export const FeederInput = "TextInput";`,
+  "react-native": `export { AppState } from '${harness}'; export const Alert = { alert(...args) { globalThis.pawPlateTestAlerts.push(args); } }; export const Linking = { openSettings: async () => {} }; export const Platform = { OS: "ios" }; export const useColorScheme = () => globalThis.pawPlateTestColorScheme ?? "light"; export const useWindowDimensions = () => ({ width: 390, fontScale: 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
 };
 globalThis.pawPlateTestRouter = testRouter;
+const lucideImports = new Set();
 registerHooks({
   resolve(specifier, context, nextResolve) {
+    if (specifier === "pawplate-test:cloud-session") return { url: specifier, shortCircuit: true };
+    // Exercise Lucide's real exports while keeping the native SVG renderer out of Node.
+    if (specifier === "react-native-svg") return { url: "pawplate-test:react-native-svg", shortCircuit: true };
     if (context.parentURL?.startsWith(appRoot) && /\.tsx?$/.test(context.parentURL)) {
+      if (specifier.endsWith("/services/cloudSession")) return { url: "pawplate-test:cloud-session", shortCircuit: true };
+      if (specifier.endsWith("/feederPrimitives")) return { url: "pawplate-test:feeder-primitives", shortCircuit: true };
+      if (specifier.startsWith("lucide-react-native")) lucideImports.add(specifier);
       if (Object.hasOwn(mockModules, specifier)) {
         return { url: `pawplate-test:${specifier}`, shortCircuit: true };
       }
@@ -56,21 +82,33 @@ ${source}` : source };
 });
 
 const { PawPlateProvider } = await import("../state/PawPlateContext.tsx");
-const { default: DiagnosticsScreen } = await import("../app/(tabs)/diagnostics.tsx");
+const { LocalDiagnostics: DiagnosticsScreen } = await import("../app/(tabs)/diagnostics.tsx");
+const { default: LocalDevelopment } = await import("../app/local.tsx");
 const { default: SettingsScreen } = await import("../app/(tabs)/settings.tsx");
+const { default: NotificationsScreen } = await import("../app/(tabs)/notifications.tsx");
 const { nextFeeding } = await import("../services/upcomingFeeding.ts");
-const { default: HomeScreen } = await import("../app/(tabs)/index.tsx");
-const { default: BowlsScreen } = await import("../app/(tabs)/bowls.tsx");
+const { nextCloudFeeding } = await import("../services/upcomingCloudFeeding.ts");
+const { LocalDashboard: HomeScreen } = await import("../app/(tabs)/index.tsx");
+const { LocalBowls: BowlsScreen } = await import("../app/(tabs)/bowls.tsx");
 const { default: ScheduleScreen, SimulatorScheduleScreen } = await import("../app/(tabs)/schedule.tsx");
-const { default: HistoryScreen } = await import("../app/(tabs)/history.tsx");
+const { LocalHistory: HistoryScreen } = await import("../app/(tabs)/history.tsx");
 const { detectFood, getPawPlateStatus } = await import("../services/pawplateApi.ts");
 const { loadSavedBowlResults, saveBowlResults } = await import("../services/bowlStorageService.ts");
 const { loadHistoryEvents } = await import("../services/historyStorageService.ts");
 const { loadSchedules, saveSchedules } = await import("../services/scheduleStorageService.ts");
+const { colors, darkColors, design, restoreFeederTheme, ScreenHeading, useFeederTheme } = await import("../components/feederDesign.tsx");
 const { createCloudClient } = await import("../services/cloudAccount.ts");
-const { loadCloudBowls, loadCloudHistory, loadCloudStatus } = await import("../services/cloudTelemetry.ts");
-const { resolveRemoteFeed } = await import("../services/cloudCommands.ts");
-const { CloudSchedules } = await import("../components/CloudCommands.tsx");
+const { isCloudStatusFresh, loadCloudBowls, loadCloudHistory, loadCloudStatus } = await import("../services/cloudTelemetry.ts");
+const { loadCloudCommands, resolveRemoteFeed } = await import("../services/cloudCommands.ts");
+const { FeederSheet, ConfirmFeed } = await import("../components/FeederSheet.tsx");
+const { CloudFeed, CloudSchedules } = await import("../components/CloudCommands.tsx");
+const { CloudDashboard } = await import("../components/CloudDashboard.tsx");
+const { FeederOverview } = await import("../components/FeederOverview.tsx");
+const { WifiOff, TriangleAlert } = await import("lucide-react-native");
+const { CloudHistory } = await import("../components/CloudHistory.tsx");
+const { CloudAccountCard } = await import("../components/CloudAccountCard.tsx");
+const { CloudEntry } = await import("../components/CloudEntry.tsx");
+const { setClient } = await import("pawplate-test:cloud-session");
 
 const bowlKey = "pawplate:bowl-results:v1";
 const historyKey = "pawplate:history:v1";
@@ -95,6 +133,195 @@ test("Expo refuses a server key or an untrusted Supabase URL before bundling", (
   assert.equal(check("", "").status, 0);
 });
 
+test("PawPlate sign-in distinguishes rejected credentials from unconfirmed email", async (t) => {
+  let code = "invalid_credentials";
+  t.mock.method(globalThis, "fetch", async () => Response.json({ code, message: "Raw auth detail" },
+    { status: 400, headers: { "x-supabase-api-version": "2024-01-01" } }));
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  const account = CloudAccountCard();
+  const screen = mountScreen(() => account.type(account.props), undefined, () => ({ session: null }));
+  const field = (label) => findNode(screen.read(), (node) => node.props?.accessibilityLabel === label);
+  const submit = async () => {
+    field("Password").props.onChangeText("fixture-password");
+    findNode(screen.read(), (node) => node.type === "Pressable").props.onPress();
+    await setImmediate();
+  };
+  field("Email address").props.onChangeText("fixture@example.test");
+  await submit();
+  assert.match(screenText(screen.read()).join(" "), /Use an active PawPlate account/);
+  code = "email_not_confirmed";
+  await submit();
+  const text = screenText(screen.read()).join(" ");
+  assert.match(text, /Confirm your email before signing in/);
+  assert.match(text, /Resend confirmation email/);
+  assert.doesNotMatch(text, /Raw auth detail/);
+});
+
+test("the feeder entry displays and retries the unassigned state before allowing a selection", () => {
+  let selected;
+  let retries = 0;
+  const workspace = { session: { user: { id: "owner" } }, feeders: [], listFailed: false,
+    listFeeders: () => retries++, selectFeeder: (id) => { selected = id; } };
+  const entry = mountScreen(CloudEntry, undefined, () => workspace);
+  const chooser = findNode(entry.read(), (node) => node.type?.name === "FeederChooser");
+  const screen = mountScreen(() => chooser.type(chooser.props), undefined, () => workspace);
+  const action = (name) => findNode(screen.read(), (node) => node.type === "Pressable" && screenText(node).includes(name));
+  assert.ok(screenText(screen.read()).includes("No feeder assigned"));
+  assert.equal(action("Continue"), undefined);
+  action("Check again").props.onPress();
+  assert.equal(retries, 1);
+
+  workspace.feeders = [{ id: "one", name: "Kitchen feeder" }, { id: "two", name: "Second feeder" }];
+  const second = () => action("Second feeder");
+  assert.equal(second().props.accessibilityState.checked, false);
+  second().props.onPress();
+  assert.equal(second().props.accessibilityState.checked, true);
+  assert.ok(screenText(screen.read()).includes("Choose your feeder"));
+  action("Continue").props.onPress();
+  assert.equal(selected, "two");
+});
+
+test("a heading switch changes the app theme and restores the saved choice on launch", async (t) => {
+  const key = "pawplate:appearance:v1";
+  const resetAppearance = () => {
+    delete globalThis.pawPlateTestColorScheme;
+    delete globalThis.pawPlateTestThemeOverride;
+  };
+  t.after(async () => { resetAppearance(); await storage.removeItem(key); });
+
+  for (const session of [undefined, null]) {
+    const entry = mountScreen(CloudEntry, undefined, () => ({ session }));
+    const heading = findNode(entry.read(), (node) => node.type === ScreenHeading);
+    assert.equal(heading.props.title, "PawPlate");
+  }
+
+  const getSwitch = (title) => findNode(ScreenHeading({ title }), (node) => node.props?.accessibilityRole === "switch");
+  const signIn = getSwitch("PawPlate");
+  assert.equal(signIn.props.accessibilityLabel, "Dark mode");
+  assert.equal(signIn.props.accessibilityState.checked, false);
+  assert.equal(signIn.props.style({ pressed: false })[0].width, 44);
+  signIn.props.onPress();
+  assert.equal(globalThis.pawPlateTestColorScheme, "grass-dark");
+  assert.equal(getSwitch("Settings").props.accessibilityState.checked, true);
+  assert.equal(useFeederTheme().colors, darkColors);
+  assert.equal(await storage.getItem(key), "dark");
+
+  resetAppearance();
+  await restoreFeederTheme();
+  assert.equal(getSwitch("Notifications").props.accessibilityState.checked, true);
+  getSwitch("Notifications").props.onPress();
+  assert.equal(globalThis.pawPlateTestColorScheme, "grass");
+  assert.equal(useFeederTheme().colors, colors);
+  assert.equal(await storage.getItem(key), "light");
+});
+
+test("cloud Settings opens notifications and keeps push controls gated in an unsupported build", async (t) => {
+  t.after(() => { routes.length = 0; });
+  const workspace = { local: false, session: { user: { id: "owner" } }, selected: { id: "one", name: "Kitchen feeder" } };
+  const settings = mountScreen(SettingsScreen, () => ({}), () => workspace);
+  findNode(settings.read(), (item) => item.type === "Pressable" && screenText(item).includes("Notification preferences")).props.onPress();
+  assert.deepEqual(routes, ["/notifications"]);
+  const notifications = mountScreen(NotificationsScreen, undefined, () => workspace);
+  const page = notifications.read();
+  const screen = mountScreen(() => page.type(page.props), undefined, () => workspace);
+  const toggle = findNode(screen.read(), (item) => item.type === "Switch");
+  assert.equal(toggle.props.disabled, true);
+  assert.ok(screenText(screen.read()).includes("Push notifications require a configured native development build."));
+  const heading = findNode(screen.read(), (item) => item.props?.title === "Notifications");
+  assert.equal(heading.props.leading.props.accessibilityLabel, "Back to Settings");
+  heading.props.leading.props.onPress();
+  assert.deepEqual(routes, ["/notifications", "/settings"]);
+  workspace.selected = undefined;
+  assert.equal(notifications.read(), null);
+});
+
+test("cloud Settings tests only the selected cloud feeder and opens About and local setup", async (t) => {
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    calls.push([init.method, url.pathname, url.searchParams.get("id")]);
+    return Response.json({ id: "owned" });
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => { setClient(null); routes.length = 0; alerts.length = 0; });
+  const workspace = { local: false, session: { user: { id: "owner" } }, selected: { id: "owned" } };
+  const screen = mountScreen(SettingsScreen, () => ({}), () => workspace);
+  const press = name => findNode(screen.read(), n => n.type === "Pressable" && screenText(n).includes(name)).props.onPress();
+  await press("Test connection");
+  assert.ok(findNode(screen.read(), node => node.props?.children === "Cloud connection confirmed."));
+  assert.deepEqual(calls, [["GET", "/rest/v1/feeders", "eq.owned"]]);
+  press("About PawPlate");
+  assert.equal(alerts.at(-1)[0], "About PawPlate");
+  press("Local development mode");
+  assert.deepEqual(routes, ["/local"]);
+  assert.equal(workspace.local, false);
+});
+
+test("local setup tests the API without entering local mode or sending a feeder command", async (t) => {
+  let local = false;
+  const calls = [];
+  t.mock.method(globalThis, "fetch", async (url, init) => {
+    calls.push([init?.method ?? "GET", new URL(url).pathname]);
+    return Response.json(legacyStatus);
+  });
+  t.after(() => { routes.length = 0; });
+  const screen = mountScreen(LocalDevelopment, undefined, () => ({ setLocal: value => { local = value; } }));
+  const press = name => findNode(screen.read(), n => n.type === "Pressable" && screenText(n).includes(name)).props.onPress();
+  await press("Test connection");
+  assert.deepEqual(calls, [["GET", "/status"]]);
+  assert.ok(screenText(screen.read()).includes("Local API reachable."));
+  assert.equal(local, false);
+  press("Continue locally");
+  assert.equal(local, true);
+  assert.deepEqual(routes, ["/"]);
+});
+
+test("PawPlate account creation offers a password-free resend while confirmation is pending", async (t) => {
+  const requests = [];
+  let resendBlocked = false;
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    requests.push({ path: url.pathname, body: JSON.parse(init.body) });
+    if (url.pathname === "/auth/v1/resend" && resendBlocked) {
+      return Response.json({ error_code: "email_address_not_authorized" }, { status: 400 });
+    }
+    return Response.json({ id: "new-account", email: "fixture@example.test" });
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  const account = CloudAccountCard();
+  const screen = mountScreen(() => account.type(account.props), undefined, () => ({ session: null }));
+  const field = (label) => findNode(screen.read(), (node) => node.props?.accessibilityLabel === label);
+  const button = (name) => findNode(screen.read(), (node) => node.type === "Pressable" && screenText(node).includes(name));
+  button("Create an account").props.onPress();
+  assert.equal(field("Password").props.autoComplete, "new-password");
+  assert.equal(button("Create account").props.disabled, true);
+  field("Email address").props.onChangeText(" fixture@example.test ");
+  field("Password").props.onChangeText("fixture-password");
+  button("Create account").props.onPress();
+  await setImmediate();
+  assert.equal(requests.length, 1);
+  assert.equal(requests[0].path, "/auth/v1/signup");
+  assert.equal(requests[0].body.email, "fixture@example.test");
+  assert.equal(requests[0].body.password, "fixture-password");
+  assert.ok(screenText(screen.read()).some((text) => text.includes("Check your email for a confirmation link")));
+  assert.equal(button("Sign in").props.disabled, true);
+  assert.equal(field("Email address").props.value.trim(), "fixture@example.test");
+  assert.equal(field("Password").props.value, "");
+  button("Resend confirmation email").props.onPress();
+  await setImmediate();
+  assert.equal(requests[1].path, "/auth/v1/resend");
+  assert.equal(requests[1].body.type, "signup");
+  assert.equal(requests[1].body.email, "fixture@example.test");
+  assert.equal(requests[1].body.password, undefined);
+  assert.match(screenText(screen.read()).join(" "), /If this account is awaiting confirmation/);
+  resendBlocked = true;
+  button("Resend confirmation email").props.onPress();
+  await setImmediate();
+  assert.match(screenText(screen.read()).join(" "), /can’t send email to this address/);
+});
+
 test("remote feeding retries the same ID and checks an expired attempt without submitting", async (t) => {
   const writes = [];
   t.mock.method(globalThis, "fetch", async (_input, init) => {
@@ -115,6 +342,82 @@ test("remote feeding retries the same ID and checks an expired attempt without s
   }));
 });
 
+test("cloud freshness rejects failed, expired, invalid, and future snapshots", () => {
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  const at = (offset) => ({ occurred_at: new Date(now + offset).toISOString() });
+  assert.equal(isCloudStatusFresh(at(-1000), false, now), true);
+  assert.equal(isCloudStatusFresh(at(-1000), true, now), false);
+  assert.equal(isCloudStatusFresh(at(-21_000), false, now), false);
+  assert.equal(isCloudStatusFresh(at(60_000), false, now), false);
+  assert.equal(isCloudStatusFresh({ occurred_at: "bad" }, false, now), false);
+});
+
+test("PawPlate text tokens have readable contrast and shared buttons have 44-point targets", () => {
+  const luminance = (hex) => [0.2126, 0.7152, 0.0722].reduce((sum, weight, index) => {
+    const channel = parseInt(hex.slice(index * 2 + 1, index * 2 + 3), 16) / 255;
+    return sum + weight * (channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  }, 0);
+  const css = readFileSync(new URL("../global.css", import.meta.url), "utf8");
+  for (const [mode, palette] of [["light", colors], ["dark", darkColors], ["grass", colors], ["grass-dark", darkColors]]) {
+    const block = css.match(new RegExp(`@variant ${mode} \\{([^}]+)\\}`))[1];
+    for (const [token, value] of Object.entries({ background: palette.background, card: palette.panel,
+      foreground: palette.ink, primary: palette.teal, "primary-foreground": palette.onTeal,
+      "muted-foreground": palette.muted, secondary: palette.mint, accent: palette.hero,
+      border: palette.border, muted: palette.disabled, warning: palette.peach, "warning-foreground": palette.amber,
+    })) assert(block.includes(`--color-${token}: ${value};`), `${mode} ${token} matches PanelUI`);
+    for (const [foreground, background] of [
+      [palette.ink, palette.background], [palette.ink, palette.panel], [palette.ink, palette.hero],
+      [palette.muted, palette.background], [palette.amber, palette.peach],
+      [palette.danger, palette.panel], [palette.amber, palette.panel], [palette.teal, palette.panel],
+      [palette.onTeal, palette.teal], [palette.teal, palette.mint],
+    ]) {
+      const levels = [luminance(foreground), luminance(background)].sort((a, b) => b - a);
+      assert((levels[0] + 0.05) / (levels[1] + 0.05) >= 4.5, `${mode}: ${foreground} on ${background}`);
+    }
+  }
+  assert(design.button.minHeight >= 44);
+  const home = mountScreen(CloudDashboard);
+  assert.equal(home.read().props.style.backgroundColor, colors.background);
+  try {
+    globalThis.pawPlateTestColorScheme = "dark";
+    assert.equal(home.read().props.style.backgroundColor, darkColors.background);
+  } finally {
+    delete globalThis.pawPlateTestColorScheme;
+  }
+});
+
+test("cloud next feeding uses the schedule time zone and suppresses an already claimed day", () => {
+  const feeder = { feeding_schedules: [
+    { id: "a", bowl_id: "one", local_time: "08:00:00", timezone: "America/Toronto", enabled: true },
+    { id: "b", bowl_id: "two", local_time: "13:30:00", timezone: "UTC", enabled: true },
+  ], simulator_feed_requests: [] };
+  const now = Date.parse("2026-12-22T12:00:00Z");
+  assert.equal(nextCloudFeeding(feeder, now).at, Date.parse("2026-12-22T13:00:00Z"));
+  feeder.simulator_feed_requests.push({ schedule_id: "a", schedule_day: "2026-12-22" });
+  assert.equal(nextCloudFeeding(feeder, now).bowlId, "two");
+});
+
+test("selected feeder scopes cloud telemetry, history, and command reads", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (input) => {
+    requests.push(new URL(typeof input === "string" ? input : input.url));
+    return Response.json([]);
+  });
+  const client = createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false });
+  const signal = new AbortController().signal;
+
+  await loadCloudStatus(client, signal, "selected");
+  await loadCloudBowls(client, signal, "selected");
+  await loadCloudHistory(client, signal, "selected");
+  await loadCloudCommands(client, signal, "selected");
+
+  assert.deepEqual(requests.map((url) => [url.pathname.split("/").at(-1),
+    url.searchParams.get("feeder_id") ?? url.searchParams.get("id")]), [
+    ["feeder_events", "eq.selected"], ["bowls", "eq.selected"], ["feeder_events", "eq.selected"], ["feeders", "eq.selected"],
+  ]);
+  assert.equal(requests[3].searchParams.get("is_development"), "eq.true");
+});
+
 test("cloud telemetry reads saved status, the latest result per bowl, and scan history", async (t) => {
   const reads = [];
   t.mock.method(globalThis, "fetch", async (input) => {
@@ -124,7 +427,7 @@ test("cloud telemetry reads saved status, the latest result per bowl, and scan h
       return Response.json([{ position: 2, food_detections: [{ food_class: "stew_wet_food_bowl" }] }]);
     }
     if (url.searchParams.get("event_type") === "eq.simulator_status") {
-      return Response.json([{ details: JSON.stringify({ hardware: { board_link: "online" } }) }]);
+      return Response.json([{ details: JSON.stringify({ hardware: { board_link: "online", sample_age_ms: 0, temperatures: {} } }) }]);
     }
     return Response.json([{ details: JSON.stringify({ source_detection_id: "scan-id" }) }, { details: "invalid" }]);
   });
@@ -136,7 +439,145 @@ test("cloud telemetry reads saved status, the latest result per bowl, and scan h
   assert.equal(rows[0].details.source_detection_id, "scan-id");
   assert.equal(rows[1].details, null);
   assert.equal(reads[1].searchParams.get("food_detections.limit"), "1");
-  assert.equal(reads[2].searchParams.get("event_type"), "eq.simulator_detection");
+  assert.equal(reads[2].searchParams.get("event_type"), "in.(simulator_detection,schedule_change,simulator_fault)");
+});
+
+test("Home loads Lucide icons from the package entry point", () => {
+  assert.deepEqual([...lucideImports], ["lucide-react-native"]);
+});
+
+test("Home status labels, meter and motion follow each reading's freshness", (t) => {
+  const power = { power_source: "wall", battery_percent: 86, charge_state: "charging" };
+  const hardware = { board_link: "online", thermal: { cooling_state: "cooling" }, power };
+  const render = (props = {}) => FeederOverview({ hardware, operation: "Scanning", stale: false,
+    temperaturesAreStale: false, powerIsFresh: true, bowls: [], ...props });
+  const meter = (tree) => findNode(tree, n => n.type === "Progress");
+  const animated = (tree) => findNode(tree, n => n.type === "AnimatedView" && n.props.style);
+  const status = (tree, label) => findNode(tree, n => n.props.accessible && n.props.accessibilityLabel === label);
+  const live = render();
+  assert.equal(meter(live)?.props.value, 86);
+  assert.ok(animated(status(live, "Battery, 86%, Charging")));
+  assert.ok(animated(status(live, "Operation, Scanning")));
+  assert.ok(animated(status(live, "Cooling, Active")));
+  assert.ok(status(live, "Connectivity, Board online"));
+  const expired = render({ powerIsFresh: false, temperaturesAreStale: true });
+  assert.ok(status(expired, "Battery, 86% (stale)"));
+  assert.ok(status(expired, "Cooling, Stale"));
+  assert.ok(!meter(expired));
+  assert.ok(!animated(render({ stale: true })));
+  assert.ok(!meter(render({ hardware: undefined })));
+  const backup = render({ operation: "Idle", faults: { active: ["battery_low"], observed: true },
+    hardware: { ...hardware, board_link: "unreachable", thermal: undefined,
+      power: { power_source: "battery", battery_percent: 20, charge_state: "discharging" } } });
+  assert.equal(meter(backup).props.indicatorClassName, "bg-warning-foreground");
+  assert.ok(!animated(backup));
+  assert.ok(findNode(status(backup, "Connectivity, Board offline"), n => n.type === WifiOff && n.props.color === colors.danger));
+  assert.ok(findNode(status(backup, "Active faults, 1"), n => n.type === TriangleAlert && n.props.color === colors.danger));
+  const depleted = render({ hardware: { power: { power_source: "offline", battery_percent: 0, charge_state: "depleted" } } });
+  assert.equal(meter(depleted).props.value, 0);
+  assert.ok(status(depleted, "Battery, 0%, Depleted"));
+  globalThis.pawPlateReduceMotion = true;
+  t.after(() => { delete globalThis.pawPlateReduceMotion; });
+  assert.ok(!animated(render()));
+  assert.equal(meter(render()).props.value, 86);
+});
+
+test("cloud Home shows feeder status and bowl summaries and clears last reported data on feeder switch", async (t) => {
+  let unreachable = false;
+  let reportedAt = new Date();
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (unreachable) return Response.json({ message: "Unavailable" }, { status: 400 });
+    if (!url.pathname.endsWith("/feeder_events") || url.searchParams.get("feeder_id") !== "eq.one") {
+      return Response.json([]);
+    }
+    return Response.json([{ occurred_at: reportedAt.toISOString(), details: JSON.stringify({
+      detection_in_progress: true,
+      hardware: { ...freshHardware, power: { source: "simulator", state: "fresh", sample_age_ms: 50,
+        power_source: "wall", battery_percent: 86, charge_state: "charging" }, thermal: { source: "simulator", heater_state: "idle", cooling_state: "cooling",
+        temperatures: { serving_food_ir: { state: "fresh", celsius: 38 } } } },
+    }) }]);
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  const workspace = { local: false, session: { user: { id: "owner" } }, selected: { id: "one" } };
+  const screen = mountScreen(CloudDashboard, undefined, () => workspace);
+  t.after(() => screen.blur());
+  const visible = () => screenText(screen.read()).join(" ");
+  const reload = async () => {
+    screen.blur();
+    screen.read();
+    screen.focus();
+    await setImmediate();
+  };
+  await reload();
+  assert.match(visible(), /Operation Scanning Connectivity Board online Battery 86% Power source Wall adapter Cooling Cooling Active faults Unavailable/);
+  assert.match(visible(), /Bowl 1.*Bowl 2.*Bowl 3/);
+  assert.doesNotMatch(visible(), /38 °C|Cooling 2|Feeder readings/);
+  reportedAt = new Date(Date.now() - 7_000);
+  await reload();
+  assert.match(visible(), /Board online.*86% \(stale\).*Cooling Stale/);
+  reportedAt = new Date(Date.now() - 60_000);
+  await reload();
+  assert.match(visible(), /Feeder status is out of date.*Retry.*Feeding status is unconfirmed.*Operation Unconfirmed/);
+  unreachable = true;
+  await reload();
+  assert.match(visible(), /Cloud connection unavailable.*86% \(stale\)/);
+  unreachable = false;
+  reportedAt = new Date();
+  await reload();
+  assert.match(visible(), /Board online.*Cooling Cooling/);
+  workspace.selected = { id: "two" };
+  assert.doesNotMatch(visible(), /86%|Board online|Scanning/);
+});
+
+test("cloud History filters and deduplicates activity for the selected feeder", async (t) => {
+  const ago = (days) => new Date(Date.now() - days * 86_400_000).toISOString();
+  t.mock.method(globalThis, "fetch", async (input) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    if (url.searchParams.get("feeder_id") !== "eq.one") return Response.json([]);
+    if (url.pathname.endsWith("/simulator_feed_requests")) {
+      return Response.json([{ id: "feed", schedule_id: null, status: "completed", finished_at: ago(0) }]);
+    }
+    const scan = { event_type: "simulator_detection", status: "info", occurred_at: ago(2),
+      details: JSON.stringify({ source_detection_id: "same-scan", food_class: "stew_wet_food_bowl" }) };
+    return Response.json([
+      { ...scan, id: "scan-1" }, { ...scan, id: "scan-2" },
+      { id: "schedule", event_type: "schedule_change", occurred_at: ago(12), details: '{"action":"updated"}' },
+      { id: "old", event_type: "simulator_fault", status: "warning", occurred_at: ago(31), details: '{"fault":"overheat"}' },
+    ]);
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  const workspace = { local: false, session: { user: { id: "owner" } }, selected: { id: "one" } };
+  const screen = mountScreen(CloudHistory, undefined, () => workspace);
+  t.after(() => screen.blur());
+  screen.focus();
+  await setImmediate();
+
+  const visible = () => screenText(screen.read());
+  const press = (label) => findNode(screen.read(), (node) => node.props?.accessibilityLabel === label).props.onPress();
+  assert.equal(visible().filter((text) => text === "Bowl scanned").length, 1);
+  assert.ok(visible().includes("Manual feeding · completed"));
+  assert.ok(visible().includes("Schedule updated"));
+  assert.ok(!visible().includes("overheat"));
+  press("Past 30 days");
+  press("Past 24 hours");
+  assert.ok(!visible().includes("Bowl scanned"));
+  press("Past 24 hours");
+  press("Past 7 days");
+  press("Scans");
+  assert.ok(visible().includes("Bowl scanned"));
+  assert.ok(!visible().includes("Manual feeding · completed"));
+  press("Past 7 days");
+  press("Past 30 days");
+  press("Past 30 days");
+  press("Schedules");
+  assert.ok(visible().includes("Schedule updated"));
+  assert.ok(!visible().includes("Bowl scanned"));
+  press("All");
+  workspace.selected = { id: "two" };
+  assert.ok(!visible().includes("Bowl scanned"));
 });
 
 function detection(fields = {}) {
@@ -190,6 +631,7 @@ function rejectWrites(t, key) {
 
 test.beforeEach((t) => {
   storage.reset();
+  alerts.length = 0;
   t.mock.method(console, "warn", () => {});
 });
 
@@ -215,7 +657,17 @@ test("manual feeding is gated by simulator capability and records one confirmed 
   status = { ...legacyStatus, manual_feeding: "simulator" };
   await app.read().refreshStatus();
   assert.match(JSON.stringify(screen.read()), /Simulate feeding from Bowl 3/);
-  await Promise.all([app.read().runManualFeed(3), app.read().runManualFeed(3)]);
+  const button = findNode(screen.read(), (node) => node.props?.accessibilityLabel === "Simulate feeding from Bowl 3");
+  button.props.onPress();
+  const confirmation = () => findNode(screen.read(), (node) => node.type?.name === "ConfirmFeed");
+  assert.equal(confirmation().props.position, 3);
+  confirmation().props.onCancel();
+  assert.equal(confirmation(), undefined);
+  assert.equal(starts, 0);
+  button.props.onPress();
+  confirmation().props.onConfirm();
+  await app.read().runManualFeed(3);
+  await setImmediate();
   assert.equal(starts, 1);
   assert.equal(app.read().manualFeed.pending, false);
   assert.equal(app.read().manualFeed.phase, "completed");
@@ -318,24 +770,207 @@ test("an empty saved bowl disables Feed while keeping Scan available after a ref
   assert.equal(scan.props.disabled, false);
 });
 
+function timeEditor(screen) {
+  const read = () => {
+    const field = findNode(screen.read(), node => node.type?.name === "ScheduleTimeField");
+    assert.ok(field, "shared schedule time field");
+    return field.type(field.props);
+  };
+  return {
+    mode: (mode) => findNode(read(), node => node.type === "ToggleButtonGroup").props.onValueChange([mode]),
+    input: () => findNode(read(), node => node.type === "TextInput")?.props,
+    wheel: () => findNode(read(), node => node.type === "TimePicker")?.props,
+    touch: () => findNode(read(), node => node.props.onTouchStart)?.props,
+  };
+}
+
 test("remote schedule save explains an invalid time or missing time zone", () => {
   const feeder = { id: "test", name: "Test feeder", bowls: [{ id: "bowl", position: 1 }],
     simulator_feed_requests: [], feeding_schedules: [] };
   const screen = mountScreen(() => CloudSchedules({ feeder, userId: "owner", stale: false }));
   const action = (title) => findNode(screen.read(), (node) => node.props?.title === title);
   const field = (label) => findNode(screen.read(), (node) => node.props?.accessibilityLabel === label);
-  action("Add remote daily schedule").props.onPress();
+  action("Add schedule").props.onPress();
   const save = () => {
-    const button = action("Save remote schedule");
+    const button = action("Save schedule");
     assert.equal(button.props.disabled, false);
     button.props.onPress();
   };
   save();
   assert(screenText(screen.read()).some((label) => label.includes("Enter a 24-hour time")));
-  field("Remote feeding time").props.onChangeText("9:30");
+  const time = timeEditor(screen);
+  time.input().onChangeText("25:70");
+  time.mode("wheel");
+  assert.equal(time.input().value, "25:70");
+  assert.equal(time.wheel(), undefined);
+  time.input().onChangeText("9:30");
+  time.mode("wheel");
+  assert.deepEqual(time.wheel().value, { hour: 9, minute: 30 });
   field("Remote feeding time zone").props.onChangeText(" ");
   save();
   assert(screenText(screen.read()).some((label) => label.includes("Enter a time zone")));
+});
+
+test("a busy sheet cannot dismiss and a blocked confirmation cannot submit", () => {
+  let closed = 0;
+  let sends = 0;
+  const props = { open: true, title: "Confirm feeding", onClose: () => closed++ };
+  const sheet = FeederSheet({ ...props, busy: true });
+  assert.equal(sheet.props.children.props.dismissible, false);
+  assert.equal(sheet.props.children.props.showClose, false);
+  sheet.props.onOpenChange(false);
+  assert.equal(closed, 0);
+  FeederSheet(props).props.onOpenChange(false);
+  assert.equal(closed, 1);
+  const confirm = ConfirmFeed({ position: 2, disabled: true, onConfirm: () => sends++, onCancel: props.onClose });
+  const submit = findNode(confirm, (node) => node.type === "Pressable" && screenText(node).includes("Confirm feed"));
+  assert.equal(submit.props.disabled, true);
+  submit.props.onPress();
+  assert.equal(sends, 0);
+});
+
+test("remote bowl confirmation queues one request and shows its pending outcome", async (t) => {
+  const requests = [];
+  t.mock.method(globalThis, "fetch", async (_input, init) => {
+    if (init.method === "POST") {
+      requests.push(JSON.parse(init.body));
+      return new Response(null, { status: 201 });
+    }
+    return Response.json([{ id: requests[0].id, bowl_id: "bowl", status: "pending" }]);
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  const feeder = { id: "remote-feed-test", name: "Test feeder", bowls: [{ id: "bowl", position: 1 }], simulator_feed_requests: [] };
+  const props = { feeder, userId: "owner", stale: false, reportedAt: new Date().toISOString(), bowls: [] };
+  const screen = mountScreen(() => CloudFeed(props));
+  await setImmediate();
+
+  const feed = () => findNode(screen.read(), (node) => node.props?.accessibilityLabel === "Feed bowl 1");
+  assert.equal(feed().props.disabled, false);
+  feed().props.onPress();
+  const confirmation = () => findNode(screen.read(), (node) => node.type?.name === "ConfirmFeed");
+  assert.equal(confirmation().props.position, 1);
+  confirmation().props.onCancel();
+  assert.equal(confirmation(), undefined);
+  assert.equal(requests.length, 0);
+  feed().props.onPress();
+  const oldConfirm = confirmation().props.onConfirm;
+  props.stale = true;
+  assert.equal(confirmation().props.disabled, true);
+  oldConfirm();
+  assert.equal(requests.length, 0);
+  props.stale = false;
+  props.reportedAt = new Date(Date.now() - 60_000).toISOString();
+  confirmation().props.onConfirm();
+  assert.equal(requests.length, 0);
+  props.reportedAt = new Date().toISOString();
+  const confirm = confirmation().props.onConfirm;
+  confirm();
+  confirm();
+  await setImmediate();
+  assert.equal(requests.length, 1);
+  assert.deepEqual({ ...requests[0], id: undefined }, {
+    id: undefined, feeder_id: feeder.id, bowl_id: "bowl", requested_by: "owner",
+  });
+  assert.match(screenText(screen.read()).join(" "), /Waiting for simulator.*Bowl 1 · Manual feed/);
+  const sheet = () => findNode(screen.read(), (node) => node.type?.name === "FeederSheet");
+  sheet().props.onClose();
+  assert.equal(sheet().props.open, false);
+  assert.equal(feed().props.disabled, true);
+  findNode(screen.read(), (node) => node.props?.title === "Feeding request").props.onPress();
+  assert.equal(sheet().props.open, true);
+  assert.equal(requests.length, 1);
+  const key = "pawplate:remote-feed:owner:remote-feed-test";
+  assert.equal(JSON.parse(await storage.getItem(key)).id, requests[0].id);
+  const restored = mountScreen(() => CloudFeed({ ...props, stale: true }));
+  await setImmediate();
+  assert.equal(findNode(restored.read(), (node) => node.type?.name === "FeederSheet").props.open, true);
+  findNode(restored.read(), (node) => node.props?.title === "Check feed result").props.onPress();
+  await setImmediate();
+  assert.equal(requests.length, 1);
+  assert.equal(JSON.parse(await storage.getItem(key)).id, requests[0].id);
+  await storage.removeItem(key);
+});
+
+test("cloud schedule picker preserves wall time and scopes updates and deletion to its feeder", async (t) => {
+  const writes = [];
+  const feeder = { id: "test-feeder", name: "Test feeder", bowls: [{ id: "bowl", position: 1 }],
+    simulator_feed_requests: [], feeding_schedules: [] };
+  t.mock.method(globalThis, "fetch", async (input, init) => {
+    const url = new URL(typeof input === "string" ? input : input.url);
+    const body = init.body ? JSON.parse(init.body) : undefined;
+    writes.push({ method: init.method, body, filters: Object.fromEntries(url.searchParams) });
+    feeder.feeding_schedules = body ? [{ ...feeder.feeding_schedules[0], ...body, id: "test-schedule" }] : [];
+    return Response.json({ id: "test-schedule" });
+  });
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  t.after(() => setClient(null));
+  let refreshes = 0;
+  const screen = mountScreen(() => CloudSchedules({ feeder, userId: "owner", stale: false, onChange: () => refreshes++ }));
+  const press = (title) => findNode(screen.read(), (node) => node.props?.title === title && node.props.onPress).props.onPress();
+  press("Add schedule");
+  const time = timeEditor(screen);
+  assert.equal(time.input().value, "");
+  time.mode("wheel");
+  assert.equal(time.wheel().presentation, "inline");
+  assert.equal(time.wheel().layout, "wheel");
+  assert.equal(time.wheel().hourCycle, 24);
+  assert.equal(time.wheel().minuteStep, 1);
+  assert.deepEqual(time.wheel().value, { hour: 8, minute: 0 });
+  const sheet = () => findNode(screen.read(), n => n.type?.name === "FeederSheet").props;
+  time.touch().onTouchStart();
+  assert.equal(sheet().wheelTouch, true);
+  assert.equal(FeederSheet(sheet()).props.children.props.dismissible, false);
+  time.touch().onTouchCancel();
+  assert.equal(sheet().wheelTouch, false);
+  time.touch().onTouchStart();
+  time.touch().onTouchEnd();
+  assert.equal(FeederSheet(sheet()).props.children.props.dismissible, true);
+  time.wheel().onValueChange({ hour: 0, minute: 0 });
+  time.mode("keyboard");
+  assert.equal(time.input().value, "00:00");
+  time.input().onChangeText("23:59");
+  time.mode("wheel");
+  assert.deepEqual(time.wheel().value, { hour: 23, minute: 59 });
+  time.wheel().onValueChange({ hour: 16, minute: 45 });
+  time.mode("keyboard");
+  assert.equal(time.input().value, "16:45");
+  assert.equal(writes.length, 0);
+  findNode(screen.read(), (node) => node.props?.accessibilityLabel === "Remote feeding time zone")
+    .props.onChangeText("America/Toronto");
+  const scheduleEnabled = () => findNode(screen.read(), (node) => node.props?.accessibilityLabel === "Daily schedule enabled");
+  assert.equal(scheduleEnabled().props.value, false);
+  scheduleEnabled().props.onValueChange(true);
+  press("Save schedule");
+  await setImmediate();
+  assert.ok(screenText(screen.read()).includes("Remote schedule saved."));
+  assert.deepEqual(writes[0].body, { feeder_id: feeder.id, bowl_id: "bowl", local_time: "16:45",
+    timezone: "America/Toronto", enabled: true, remote_owner: "owner", execute_remotely: true });
+
+  findNode(screen.read(), node => node.props?.accessibilityLabel?.startsWith("Edit schedule,")).props.onPress();
+  assert.deepEqual(time.wheel().value, { hour: 16, minute: 45 });
+  assert.equal(scheduleEnabled().props.value, true);
+  scheduleEnabled().props.onValueChange(false);
+  press("Save schedule");
+  await setImmediate();
+  assert.equal(writes[1].body.enabled, false);
+  const toggle = findNode(screen.read(), node => node.props?.accessibilityLabel?.startsWith("Enable Bowl"));
+  assert.equal(toggle.props.value, false);
+  toggle.props.onValueChange(true);
+  toggle.props.onValueChange(true);
+  await setImmediate();
+  assert.deepEqual(writes[2].body, { enabled: true });
+  findNode(screen.read(), node => node.props?.accessibilityLabel?.startsWith("Edit schedule,")).props.onPress();
+  press("Delete schedule");
+  await setImmediate();
+  assert.ok(screenText(screen.read()).includes("Remote schedule deleted."));
+  assert.deepEqual(writes.map(({ method }) => method), ["POST", "PATCH", "PATCH", "DELETE"]);
+  for (const { filters } of writes.slice(1)) {
+    assert.equal(filters.id, "eq.test-schedule");
+    assert.equal(filters.feeder_id, "eq.test-feeder");
+    assert.equal(filters.execute_remotely, "eq.true");
+  }
+  assert.equal(refreshes, 4);
 });
 
 test("the simulator schedule screen creates, edits, disables, and deletes wireless schedules", async (t) => {
@@ -369,32 +1004,34 @@ test("the simulator schedule screen creates, edits, disables, and deletes wirele
   assert.match(JSON.stringify(screen.read()), /America\/Toronto/);
   assert.equal(screenText(screen.read()).filter((label) => label === "Schedule").length, 1);
   const press = async (label) => {
-    const button = findNode(screen.read(), (node) => node.type === "Pressable" && node.props.children.props.children === label);
+    const button = findNode(screen.read(), (node) => node.type === "Pressable" && node.props.children?.props?.children === label);
     assert.ok(button, label);
     button.props.onPress();
     await setImmediate();
   };
-  const typeTime = (text) => findNode(screen.read(), (node) => node.type === "TextInput").props.onChangeText(text);
-  await press("＋ Add schedule");
-  assert.equal(findNode(screen.read(), (node) => node.type === "TextInput").props.placeholderTextColor, "#4b5563");
+  const time = timeEditor(screen);
+  await press("Add schedule");
+  assert.equal(time.input().placeholderTextColor, colors.muted);
   await press("Save schedule");
   assert.match(JSON.stringify(screen.read()), /24-hour HH:MM/);
-  await press("Pick time");
-  const picker = findNode(screen.read(), (node) => node.type === "DateTimePicker");
-  assert.equal(picker.props.timeZoneName, "UTC");
-  picker.props.onValueChange({}, new Date("2000-01-01T08:15:00Z"));
-  await press("Done picking time");
-  assert.equal(findNode(screen.read(), (node) => node.type === "TextInput").props.value, "08:15");
+  time.mode("wheel");
+  time.wheel().onValueChange({ hour: 8, minute: 15 });
+  time.mode("keyboard");
+  assert.equal(time.input().value, "08:15");
   await press("Save schedule");
   assert.match(JSON.stringify(screen.read()), /Schedule created/);
   const edit = () => findNode(screen.read(), (node) => node.props?.accessibilityLabel?.startsWith("Edit Bowl"));
   edit().props.onPress();
-  typeTime("09:40");
+  assert.deepEqual(time.wheel().value, { hour: 8, minute: 15 });
+  time.mode("keyboard");
+  time.input().onChangeText("09:40");
+  time.mode("wheel");
+  assert.deepEqual(time.wheel().value, { hour: 9, minute: 40 });
   await press("Save schedule");
   findNode(screen.read(), (node) => node.type === "Switch").props.onValueChange(false);
   await setImmediate();
   edit().props.onPress();
-  await press("Delete");
+  await press("Delete schedule");
   assert.match(JSON.stringify(screen.read()), /No simulated schedules yet/);
   assert.deepEqual(calls.slice(1), [
     { method: "POST", path: "/simulator/schedules", body: { bowl_id: 1, time: "08:15", enabled: true } },
@@ -440,9 +1077,11 @@ test("Home uses API schedules, links to Bowls and Diagnostics, and leaves recove
   assert(text.includes("4:17 PM"));
   assert(text.includes("Today · Bowl 3"));
   assert(!text.includes("Hardware · NTC"));
-  findNode(home.read(), (node) => node.props?.accessibilityLabel === "View all bowls").props.onPress();
+  const overview = findNode(home.read(), (node) => node.type?.name === "FeederOverview");
+  const panel = overview.type(overview.props);
+  findNode(panel, (node) => node.props?.accessibilityLabel?.startsWith("View all bowls")).props.onPress();
   findNode(home.read(), (node) => node.props?.accessibilityLabel === "View feeding schedule").props.onPress();
-  findNode(home.read(), (node) => node.type === "Pressable" &&
+  findNode(panel, (node) => node.type === "Pressable" &&
     screenText(node).includes("Hardware diagnostics")).props.onPress();
   findNode(mountScreen(SettingsScreen, app.read).read(), (node) => node.type === "Pressable" &&
     screenText(node).includes("Hardware diagnostics")).props.onPress();

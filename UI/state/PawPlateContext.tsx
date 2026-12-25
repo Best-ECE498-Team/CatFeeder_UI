@@ -9,6 +9,8 @@ import {
   type ReactNode,
 } from "react";
 
+import { useCloudWorkspace } from "./CloudWorkspace";
+
 import {
   clearSavedBowlResults,
   emptyBowlResults,
@@ -103,6 +105,7 @@ const emptySavedData: SavedData = {
 };
 
 export function PawPlateProvider({ children }: { children: ReactNode }) {
+  const { local } = useCloudWorkspace();
   const [savedData, setSavedData] = useState(emptySavedData);
   const [latestPiDetection, setLatestPiDetection] = useState<FoodDetectionResponse | null>(null);
   const [bowlErrors, setBowlErrors] = useState<BowlErrors>(emptyBowlErrors);
@@ -187,7 +190,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       if (active) updateSavedData({ bowlResults, historyEvents, schedules });
     });
 
-    void getLatestDetection().then(
+    if (local) void getLatestDetection().then(
       async (detection) => {
         await restoration;
         if (active && !clearedBowlResults.current) setLatestPiDetection(detection);
@@ -201,9 +204,10 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
       active = false;
       isMounted.current = false;
     };
-  }, [enqueueStorage, updateSavedData]);
+  }, [enqueueStorage, updateSavedData, local]);
 
   const refreshStatus = useCallback(async (mode?: "poll") => {
+    if (!local) return;
     if (mode !== "poll") {
       setIsStatusLoading(true);
       setConnectionState("connecting");
@@ -234,7 +238,7 @@ export function PawPlateProvider({ children }: { children: ReactNode }) {
         setIsStatusLoading(false);
       }
     }
-  }, []);
+  }, [local]);
 
   const scanBowl = useCallback(
     async (bowlId: BowlId) => {

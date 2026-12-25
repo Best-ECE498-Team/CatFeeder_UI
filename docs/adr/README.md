@@ -17,3 +17,4 @@ Give each decision its own numbered Markdown file, such as `0001-record-a-decisi
 - [0011 Simulator remote commands](0011-simulator-remote-commands.md), implemented for milestone 3.2.
 - [0012 Persistent simulator offline sync](0012-simulator-offline-sync.md), implemented for milestone 3.3.
 - [0013 Feeder authorization and credentials](0013-feeder-authorization.md), implemented for milestone 3.4.
+- [0014 Phase 4 connection modes, activity, and push](0014-phase4-connection-activity-push.md), implemented locally for Phase 4.

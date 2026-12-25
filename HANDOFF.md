@@ -1,6 +1,6 @@
 # PawPlate handoff
 
-State checked December 20, 2026.
+Milestone 4 UI checked December 25, 2026. The repository and deployment inventory below dates from December 20.
 
 The [PawPlate milestone roadmap](docs/plans/PawPlate_Milestone_Roadmap.md) is authoritative for milestone numbering, sequence, and progress. The [technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md) retains the implementation tasks and verification criteria.
 
@@ -188,6 +188,116 @@ All 52 Linux backend tests, 33 UI tests, TypeScript, and Android and iOS exports
 The dedicated test key was deleted from the Supabase Dashboard. Its absence was confirmed after reload, and both default keys remained listed. The Data API still returned HTTP 200 for a worker-only RPC scoped to the deleted test feeder. Repeated Data API reads also returned HTTP 200 during the post-deletion check, so gateway enforcement of the revocation remains unverified. The ignored local credential file was removed. [Supabase API key removal](https://supabase.com/docs/guides/security/rotate-leaked-api-keys)
 
 On iPhone 16 with Expo Go, the owner signed in and saw the simulator status card. Supabase recorded one completed manual feed and one completed scheduled feed. The user confirmed Wi-Fi loss and recovery and reported that the non-owner account showed no cloud feeder data or controls. During the phone session, the isolated simulator retained a Bowl 3 scan across an offline restart and delivered one scan and one matching history entry after reconnection. A database check found no remaining remote schedule for the test feeder. The user confirmed on iPhone that the recovered Bowl 3 result was unchanged after restarting Expo Go. The test simulator and scratch directory were removed, and Supabase reported zero remaining test accounts or fixture rows. A refreshed Dashboard confirmed deletion of this phone test's dedicated key and showed both default keys still listed. Data API rejection of this deleted key was not tested.
+
+### Phase 4 app completion candidate
+
+Continue on local branch `20261222-Milestone_4_UI_Completion` from `cbb27da` (the merged Phase 3 baseline). The user's updated roadmap remains in place. The [technical acceptance plan](docs/plans/pawplate-milestones.md#phase-4-acceptance-checks) maps each milestone to its checks. The [Phase 4 checklist](docs/verification/phase4-app-completion.md) records the 15 frames and the deferred device tests.
+
+| Milestone | Implemented and checked locally | Remaining acceptance evidence |
+| --- | --- | --- |
+| 4.0 | Cloud sign-in gate and authorized feeder chooser, secure session restoration, account-scoped saved selection, and selected-feeder dashboard. Focused tests cover scoped reads, telemetry parsing, and timezone-aware next feeding. | Device sign-in, relaunch, and switching; a source that reports current bowl position. |
+| 4.1 | Cloud bowl cards show contents, confidence, unclear results, scan times, pending requests, and outcomes. Local and remote simulated feeds require confirmation. Existing retry identity and feeder interlocks remain in place. | Check confirmation, pending outcomes, and layout on a supported phone. |
+| 4.2 | Cloud and local modes retain their own scheduling paths. The cloud editor adds a native time picker, feeder time zone, save feedback, and refresh. Local schedule CRUD and timezone regression checks passed. | Design parity of the schedule screens and device-level picker verification. |
+| 4.3 | Scoped 30-day cloud activity with time and category filters. New local SQL migration records schedule changes and observed fault transitions. The SQL fixture verified one event per transition and no duplicate change for a no-op save. | Apply and test the migration on an approved isolated Supabase instance. |
+| 4.4 | Per-feeder, per-installation notification preferences, registration, and server dispatcher. SQL checks covered RLS, preference filtering, and one-time claims. Backend checks used mocked Expo responses. | An EAS project and supported native development build, approved database migration and worker configuration, and actual device delivery. |
+| 4.5 | Text and icons indicate status. Shared controls retain 44-point touch targets. Automated checks verify foreground contrast against theme surfaces. | VoiceOver and TalkBack traversal, large text, and device layout. |
+| 4.6 | Explicit cloud and direct development modes, last-reported readings, and cloud retry. Direct API configuration uses `EXPO_PUBLIC_PI_API_URL` and the Settings connection test. Freshness tests cover expired, failed, invalid, and future timestamps. | Phone and simulator outage integration on this branch. The local API endpoint is configured at startup rather than edited on the phone. |
+| 4.7 | Cloud diagnostics reads selected-feeder telemetry. Direct simulator diagnostics retain guarded recovery. The new tabs preserve the five main destinations. | Full device layout comparison and remaining Figma context. |
+
+The School connector can read the file and returned metadata for all 15 frames. It returned design context and screenshots for Choose feeder, Home, History, Settings, Feed confirmation, and Feed request pending before returning its Starter-plan read limit for the other nine. The checklist records the exact frame links and access level. This is not complete visual verification.
+
+Final candidate checks passed: 38 UI tests, TypeScript, Android and iOS Expo exports, and 10 portable Python cloud, command, and push-worker tests. The local SQL runner is available under the ignored `UI/.expo/phase4-sql-check/` directory. The Linux-only PTY suite and rendered mobile comparison were not rerun in this session.
+
+Activity and notification migrations are local files. The notification migration now limits feeding outcomes to devices belonging to the request's account while it still owns the feeder. A regression reproduced a former owner's expired request queuing a notification for the new owner before the fix.
+
+On December 23, verification again passed all 38 UI tests, TypeScript, Android and iOS Expo exports, and 10 portable Python tests. A local PGlite fixture applied the checked-in Phase 3 command migration followed by both Phase 4 migrations and passed `simulator_remote_commands.sql`, `feeder_authorization.sql`, and `phase4_activity_notifications.sql`. The base tables and policies in that fixture are modeled locally. The Linux PTY suite could not run on this Windows host because no WSL distribution is installed. The Figma screenshot retry still reached the School account's Starter-plan limit.
+
+Use [ADR 0014](docs/adr/0014-phase4-connection-activity-push.md) for the worker contract and the [Phase 4 checklist](docs/verification/phase4-app-completion.md) for the pending iOS and Android walkthrough. Hosted migration verification, push delivery, and full visual and accessibility acceptance remain open. No hosted migrations, Pi deployment, or Git push were performed. The earlier app dependency audit reported the same 12 high findings on the main lockfile and the candidate through the existing Expo dependency chain.
+
+The next local checkpoint adds screen-level regressions for 4.0, 4.1, 4.2, 4.3, and 4.6. Cloud Home displays the serving food temperature when available, uses the heater or cooling NTC readings when corresponding IR readings are unavailable, and identifies a stale feeder snapshot separately from a failed cloud read. The regression verifies recovery and immediate removal of old readings on feeder switch. Other new checks cover feed confirmation and pending status, cloud schedule creation, disabling and deletion with the selected wall-clock time, plus History filters and duplicate scan suppression. All 42 UI tests, TypeScript, both mobile Expo exports, 10 portable Python tests, and all three SQL suites passed. The new screen tests use mocked responses. Device and hosted acceptance still follow the checklist above.
+
+### Milestone 4 Figma and app refinement
+
+Preserved the 15 editable frames on [Milestone 4 · Original designs](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=17-2) before editing the [working Cloud UI page](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-2). The School Starter MCP quota blocked file reads and edits. The signed-in Figma editor was used to review the original canvas, apply scoped text changes on the working page, and inspect all 15 frames together after editing. The changes retain the existing artwork, layouts, and five-tab navigation.
+
+| Figma frames | Implemented app refinement |
+| --- | --- |
+| 01 Sign in, 02 Choose feeder, 10 No assigned feeder | PawPlate mascot panel, account creation guidance, a visible radio selection, and a dedicated empty state with **Check again** and feeder assignment instructions. |
+| 03 Home, 09 Offline dashboard | Clearer bowl results heading, aligned numeric readings, and distinct wording for stale feeder data and a failed cloud request. |
+| 04 Bowls, 11 Feed confirmation, 15 Feed request pending | Local scanning guidance, native feed confirmation, and a dedicated card for pending requests and outcomes. The original request ID and offline feed guards remain in use. |
+| 05 Schedule, 12 Edit schedule | Daily schedule heading, a distinct editor, accessible bowl selection, a native enable switch, and a clear save action. The time picker still preserves the feeder's wall-clock time. |
+| 06 History | Explicit date ranges and separate historical event and present connection wording in the designs. Feeder scoping and duplicate scan suppression remain in use. |
+| 07 Settings, 13 Notification preferences, 14 Local development mode | Grouped settings navigation, a visible return action from notifications, and a labeled direct API address. The original Expo push capability checks and test connection remain in use. |
+| 08 Hardware diagnostics | Cloud diagnostics show the heater and both cooling NTC readings with freshness labels. Local recovery remains guarded. |
+
+Local verification covered account and feeder entry, feed confirmation and duplicate-request prevention, local and remote schedule editing, History filters and isolation, stale snapshot recovery, and diagnostics safeguards. All 45 UI tests, TypeScript, both mobile Expo exports, 10 portable Python tests, and all three local SQL suites passed. The [Phase 4 checklist](docs/verification/phase4-app-completion.md) still governs native phone acceptance. This Windows environment had no available mobile simulator for rendered comparison, motion recording, large text, dark appearance, or platform back gestures. Live push delivery, Linux PTY verification, and the complete on-device walkthrough remain open. No deployment, Git push, or merge was performed.
+
+### Dashboard redesign follow-up
+
+Simplified [Home](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-94) and the [Offline dashboard](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=10-4) on the editable Figma page. The next-feeding card, connection warning, and retry action take priority. The default dashboards show a bowl summary and links to Bowls and Hardware Diagnostics. Cloud readings are collapsed until requested, with last-reported time and status retained when offline. The direct development dashboard follows the same hierarchy and uses Diagnostics for detailed readings.
+
+All 45 UI tests, TypeScript, Android and iOS Expo exports, and `git diff --check` passed. The dashboard regression verified the collapsed default, readable stale values on expansion, visible retry when collapsed, recovery, and feeder isolation. Native layout and motion remain unverified. The subsequent Figma MCP pass restored `Bowl 3` in Edit Schedule at layer `10:389`.
+
+### PanelUI migration and Figma pass
+
+Refined all 15 working Figma frames through Figma MCP and inspected the rendered overview. The pass kept both dashboard variants focused on feeding and connection status, clarified account and feeder entry, and aligned scheduling, notifications, and Local mode with the app’s available actions. The original frames are preserved on their separate page. [Working designs](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-2), [Original designs](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=17-2)
+
+The Expo app now uses PanelUI Native 1.11.1 and Uniwind 1.14.1 on Expo SDK 58 and React Native 0.88.1. The root provider and Metro integration were verified on Android and iOS before the screen migration. `UI/global.css` and `UI/components/feederDesign.tsx` carry the shared light and dark PawPlate palette. PanelUI cards, buttons, and inputs are used throughout the UI. Button press feedback respects reduced motion, and the intro is skipped when the system requests reduced motion. The tab routes, Supabase integration, feeder scoping, native feed confirmation, scheduling controls, and safety gates are preserved. Restart Metro when picking up the new configuration in an existing development session.
+
+All 46 UI tests, TypeScript, both mobile Expo exports, 10 portable Python tests, and three local SQL suites passed. The automated checks cover account and feeder entry, offline recovery, selected-feeder isolation, feed confirmation and retry, scan and schedule paths, History, Diagnostics, notification navigation and gating, and contrast in both themes. The mobile export bundle is about 5.7 MB per platform with the new dependencies. No deployment, Git push, or merge was performed.
+
+`npm audit` reported two high and four moderate findings in the SVG selector dependency chain. Its suggested `react-native-svg` downgrade to 10.0.0 is incompatible with Expo SDK 58 and PanelUI. The Expo-matched version 15.16.0 remains installed.
+
+Native phone acceptance remains open in the [Phase 4 checklist](docs/verification/phase4-app-completion.md). It includes the rendered screen walkthrough, large text, assistive technology, motion and back gestures, live push delivery, and the Linux PTY checks.
+
+The top-right appearance switch is shared by the screen headings, including sign-in, feeder selection, and Notifications. PawPlate follows the device appearance until the first manual selection, then saves the choice on the device and applies it to PanelUI, navigation, and the native appearance together.
+
+### Milestone 4 · Grass themes and feeder overview
+
+The current design uses a local library of 76 main components with Grass light and dark modes, semantic colors, radii and theme-dependent glyphs. Figma MCP rendered the eight core screens and seven supporting states in both appearances. The overview review caught a clipped Retry label and an incorrect dark-mode glyph. Both fixes were checked in the rendered designs before Expo implementation. The separate original-design page is preserved. [Component library](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=44-16) · [Light core](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-3) · [Light states](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=10-2) · [Dark core](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=47-4362) · [Dark states](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=47-6253)
+
+Restart Metro for the new Uniwind registrations. The system-adaptive palette follows the Grass shape and color overrides until a user selects an appearance. PanelUITheme then applies `grass` or `grass-dark` with the existing saved light/dark preference. The app uses the installed PanelUI Native 1.11.1 controls. [Theming](https://panelui.dev/docs/customization/theming) · [Kpi](https://panelui.dev/docs/components/kpi) · [Badge](https://panelui.dev/docs/components/badge) · [BottomSheet](https://panelui.dev/docs/components/bottom-sheet)
+
+The original next-feeding card sits above an always-visible status group and three bowl summaries. This supersedes the earlier expandable readings. Detailed temperatures and recovery remain in Diagnostics. Operation is inferred from available scan, request and local activity signals. The app marks missing readings unavailable and ages power and thermal samples independently of cloud connectivity. Secondary screens share compact feeder selection and status. History groups activity by date.
+
+Confirmation, request status and schedule editing use scrollable sheets. Confirmation checks the current bowl and cloud report again before submission. Closing the status sheet keeps the same pending request ID. Restoring a request during stale connectivity uses a lookup without resubmitting. The native time pickers and switches remain available in the schedule editors.
+
+Local checks passed for 48 UI regressions, TypeScript, Android and iOS Expo exports, 10 portable Python tests in the existing local virtual environment, and three local PGlite suites. Tests use mocked native controls and isolated data. The Appllama simulator loop remains open because this host lacks an Android emulator and iOS Simulator. Check light and dark layouts, large text, screen-reader focus, sheet drags, back navigation, keyboard avoidance, and motion on a device. Live Pi, push delivery, and Linux PTY verification remain open. No deployment, push, or merge was performed.
+
+### Home feeder status update
+
+Figma [light Home](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-94) and [dark Home](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=47-4462) use the same 354 × 231 dashboard component. Both retain their original next-feeding card. The component description records the motion and freshness rules.
+
+Local and cloud Home share `UI/components/FeederOverview.tsx`. PanelUI Kpi and Progress use PawPlate colours and named icons from `lucide-react-native`. Feeding, scanning, charging and cooling icons pulse while active and focused, unless Reduce Motion is enabled. Low backup power uses the existing 20% threshold. Stale percentages keep their label and lose the meter. Install the updated UI lockfile before starting Metro on another machine.
+
+All 50 UI tests, TypeScript and both native Expo exports passed. The reported Metro failure did not reproduce locally. Expo Go development bundle requests returned HTTP 200 for iOS and Android before and after the import change. Tests now load Lucide's real exports and guard against icon subpaths. Named imports increased each exported Hermes bundle from 5.9 MB to 8.5 MB.
+
+Eight isolated Expo web previews matched pixel for pixel at the same animation time, including light and dark themes, warnings, stale and missing readings, narrow layouts, enlarged text and reduced motion. A separate read confirmed fresh development simulator telemetry in Supabase. Native Dynamic Type, screen readers and motion performance still need a device or emulator.
+
+### Schedule time entry
+
+The [light wheel](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=10-311), [light keyboard](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=59-4007), [dark wheel](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=47-6703) and [dark keyboard](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=59-4454) examples share the Figma schedule sheet. In Expo, both cloud and simulator editors use `UI/components/ScheduleTimeField.tsx` with PanelUI's inline 24-hour wheel. New schedules start blank in Keyboard mode. Choosing Wheel on a blank field selects 08:00 in the draft. Existing schedules open at their stored time. Incomplete input stays editable. Switching modes does not submit a schedule or change its time zone.
+
+All 50 UI tests and TypeScript passed. Both Expo Go development bundles returned HTTP 200 and Android and iOS exports passed. Isolated light, dark and narrow web previews used a test adapter for native initial scroll offsets and momentum completion. The adapter is outside the shipped app. Verify on a phone that downward wheel drags leave the sheet open, typed and scrolled times match, and Cancel discards edits. The preview cannot establish native touch, keyboard or screen-reader behaviour.
+
+### Milestone 4 · Approved screen comparison · December 25, 2026
+
+The [approved Cloud UI page](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-2) was read through Figma MCP. All 15 screens and the alternate keyboard editor were compared in light and dark. Figma was unchanged. The existing Home feeder status panel in `UI/components/FeederOverview.tsx` retains its original typography, layout, telemetry, colours, icons, battery meter and motion. On the 390 × 844 online cloud preview the panel starts 7 px higher after the header changes. After alignment, pixel differences inside the panel were confined to the two animated icon areas. Stale readings remain explicitly labelled.
+
+| Screens | App changes and checks |
+| --- | --- |
+| 01, 02, 10 | Centred sign-in illustration, labelled fields, feeder choice with the latest available status time, retry and account actions. Account creation and resend remain available. |
+| 03, 04, 09 | Compact feeder header and next meal, scan confidence and times, disabled empty-bowl action and an offline schedule warning. |
+| 05, 12, keyboard | Time zone and upcoming bowl summary, inline PanelUI switches, tappable rows and a matching editor in both paths. Remote switches update only the enabled flag on the selected remote schedule. The simulator time zone remains read-only. |
+| 06 | Date menu, four category tabs, Today and Yesterday groups, separate failure details. Schedule changes remain available in the cloud date menu. Local history defaults to all dates. |
+| 07, 08, 13, 14 | Account and connection groups, scoped cloud connection test, About, notification descriptions, compact diagnostics and More diagnostics. The local setup screen tests the configured API with a status read. Only Continue locally changes mode. Local data and recovery controls remain in the simulator flow. |
+| 11, 15 | Confirmation and pending summaries, visible Close action, existing busy guards, pending request recovery and outcome checks. |
+
+Inter is loaded with Expo Font. Run `npm ci` in `UI/` after syncing the lockfile on another machine. The local [offline comparison gallery](UI/.expo/parity/PawPlate-review.html) contains 32 Figma renders, 44 baseline and 48 updated screenshots. It is under ignored `UI/.expo/parity/` on this workstation. Keep a copy before clearing Expo caches. The gallery uses Expo Router web renders of the app screens with simulated safe areas and controlled cloud, simulator and permission data. The preview supplies native wheel offset and momentum events on web. The baseline for 14 shows the former local Settings destination. Some simulator fixtures were populated further for the second pass.
+
+All 52 UI tests passed, including scoped connection tests, switch writes, history filtering, duplicate feed prevention and schedule editing. TypeScript, Android and iOS Expo exports, both Metro development bundle requests and `git diff --check` passed. Narrow 320 × 640 previews also exercised theme switching, filters, navigation, diagnostics expansion, disabled feeding, sheet dismissal and keyboard/wheel synchronization. There is no lint script.
+
+No phone was attached to Metro. Verify touch handling, native keyboard avoidance, screen readers and permissions on a device. The visual pass used fixtures and did not exercise live Supabase, the running simulator or the Pi. Confirm the chooser timestamp and connection test with an assigned account during the next device pass. No deployment, push or merge was performed.
 
 ### Other pending work
 

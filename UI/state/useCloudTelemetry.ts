@@ -1,26 +1,22 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { cloudClient } from "../services/cloudSession";
+import { useCloudWorkspace } from "./CloudWorkspace";
 
-export function useCloudTelemetry<T>(read: (client: SupabaseClient, signal: AbortSignal) => Promise<T>) {
-  const [userId, setUserId] = useState<string>();
-  const [snapshot, setSnapshot] = useState<{ userId: string; data?: T; failed: boolean }>();
-
-  useEffect(() => {
-    if (!cloudClient) return;
-    const { data: { subscription } } = cloudClient.auth.onAuthStateChange((_event, session) => {
-      const next = session?.user.id;
-      setUserId(next);
-      setSnapshot((current) => current?.userId === next ? current : undefined);
-    });
-    return () => subscription.unsubscribe();
-  }, []);
+export function useCloudTelemetry<T>(read: (client: SupabaseClient, signal: AbortSignal, feederId?: string) => Promise<T>) {
+  const { session, selected, local } = useCloudWorkspace();
+  const scope = !local && session && selected ? `${session.user.id}:${selected.id}` : undefined;
+  const feederId = selected?.id;
+  const [revision, setRevision] = useState(0);
+  const refresh = useCallback(() => setRevision((value) => value + 1), []);
+  const [snapshot, setSnapshot] = useState<{ scope: string; userId: string; data?: T; failed: boolean }>();
 
   useFocusEffect(useCallback(() => {
-    if (!cloudClient || !userId) return;
+    if (!cloudClient || !scope || !feederId || !session) return;
     const client = cloudClient;
-    const account = userId;
+    const account = session.user.id;
+    const requestScope = scope;
     let active = true;
     let request: AbortController | undefined;
     async function refresh() {
@@ -29,11 +25,11 @@ export function useCloudTelemetry<T>(read: (client: SupabaseClient, signal: Abor
       const abort = request;
       const timeout = setTimeout(() => abort.abort(), 8000);
       try {
-        const data = await read(client, abort.signal);
-        if (active) setSnapshot({ userId: account, data, failed: false });
+        const data = await read(client, abort.signal, feederId);
+        if (active) setSnapshot({ scope: requestScope, userId: account, data, failed: false });
       } catch {
         if (active) setSnapshot((current) => ({
-          userId: account, data: current?.userId === account ? current?.data : undefined, failed: true,
+          scope: requestScope, userId: account, data: current?.scope === requestScope ? current.data : undefined, failed: true,
         }));
       } finally {
         clearTimeout(timeout);
@@ -47,7 +43,8 @@ export function useCloudTelemetry<T>(read: (client: SupabaseClient, signal: Abor
       clearInterval(interval);
       request?.abort();
     };
-  }, [read, userId]));
+  }, [read, revision, scope, feederId, session?.user.id]));
 
-  return userId && snapshot?.userId === userId ? snapshot : undefined;
+  if (!scope || !session) return undefined;
+  return { ...(snapshot?.scope === scope ? snapshot : { userId: session.user.id, failed: false, data: undefined }), refresh };
 }

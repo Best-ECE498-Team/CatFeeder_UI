@@ -11,6 +11,7 @@
       "expo-status-bar",
       "expo-video",
       "expo-image",
+      "expo-notifications",
       "@react-native-community/datetimepicker"
     ],
     "experiments": {

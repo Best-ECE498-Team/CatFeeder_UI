@@ -1,0 +1,11 @@
+# 0014 Phase 4 connection modes, activity, and push
+
+Cloud mode uses the existing Supabase Auth session and stores the last selected feeder per account. The selected feeder must be in the current owner-scoped list before reads or commands start. Each cloud polling result is scoped to both the session and selected feeder. Local development reuses the configured direct endpoint and the existing simulator safety checks. The cloud app never calls the isolated simulator directly. Existing status payloads do not confirm physical bowl position, so the dashboard shows it as unavailable when the field is absent.
+
+Cloud history uses server-timestamped scan, fault, and schedule activity and request outcomes. The Phase 4 migration records remote schedule changes and transitions into observed simulator faults. It does not grant mobile clients event writes or affect simulator command dispatch. Snapshot repetitions and unchanged schedule updates produce no new activity.
+
+Push preferences are stored per account, feeder, and phone installation. Registration requires an Expo development build, EAS project ID, and device permission. Server-side triggers queue permitted events. Feeding outcomes go to the account that requested the feed if it still owns the feeder. The worker rechecks current ownership and preference at claim time, removes the claim before sending to Expo, and uses a generic message without names, readings, or feeder IDs. This trades notification delivery during an interrupted or ambiguous external send for avoiding replay. A push ticket is evidence of provider acceptance and does not prove device delivery.
+
+Run the worker on an approved server or scheduler after applying and verifying the separate history and notification migrations in a test project. Configure `PAWPLATE_PUSH_SUPABASE_URL`, `PAWPLATE_PUSH_SUPABASE_SECRET_KEY`, and, when Expo push security is enabled, `PAWPLATE_EXPO_PUSH_ACCESS_TOKEN` as private environment settings. Run `python -B backend/push_notifications.py` once per scheduler invocation. Each run processes at most 50 claims. The worker is independent of feeding and telemetry. Phase 4 does not provision EAS, apply hosted migrations, start a delivery service, or send test notifications.
+
+[Phone and design verification checklist](../verification/phase4-app-completion.md)
