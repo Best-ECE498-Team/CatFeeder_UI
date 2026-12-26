@@ -1,9 +1,11 @@
 import json
+import logging
 import os
 from contextlib import asynccontextmanager, contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 from threading import Event, Lock
+from time import monotonic
 from typing import Any
 from uuid import uuid4
 
@@ -37,6 +39,17 @@ else:
 
 @asynccontextmanager
 async def lifespan(application: FastAPI):
+    if not SIM_MANUAL_FEEDING:
+        application.state.ai_mode = os.getenv("PAWPLATE_AI_MODE", "legacy")
+        application.state.ai_provider = None
+        if application.state.ai_mode != "legacy":
+            try:
+                # Keep optional native dependencies out of legacy and simulator startup.
+                from ai_detection import DetectionProvider
+                application.state.ai_provider = DetectionProvider(application.state.ai_mode, RESULTS_DIR)
+            except Exception as error:
+                # Telemetry and saved records remain available when inference is offline.
+                logging.getLogger("uvicorn.error.pawplate.ai").error("AI unavailable (%s)", type(error).__name__)
     cloud = SimulatorCloudSync.from_environment(RESULTS_DIR, get_status) if SIM_MANUAL_FEEDING else None
     remote_commands = SIM_MANUAL_FEEDING and os.getenv("PAWPLATE_SIM_REMOTE_COMMANDS") == "1"
     if remote_commands and cloud is None:
@@ -165,6 +178,8 @@ def get_status() -> dict[str, Any]:
         status["manual_feeding"] = "simulator"
         status["scheduled_feeding"] = "simulator"
         status["food_detection"] = "simulator"
+    elif getattr(app.state, "ai_mode", "legacy") != "legacy":
+        status["food_detection"] = app.state.ai_mode if app.state.ai_provider else "unavailable"
     if worker is not None:
         status["hardware"] = worker.status()
         if SIM_MANUAL_FEEDING and SIM_FAULTS:
@@ -302,9 +317,12 @@ def write_detection(path, data):
 
 
 def classify_bowl(bowl_id):
+    deadline = monotonic() + 90  # Includes positioning and capture in the app's scan budget.
     scanning.set()
 
     try:
+        if not SIM_MANUAL_FEEDING and app.state.ai_mode != "legacy" and app.state.ai_provider is None:
+            raise HTTPException(503, "Local classification unavailable.")
         positioner = getattr(app.state, "bowl_positioner", None)
         if positioner is not None:
             if bowl_id not in BOWL_IDS:
@@ -366,13 +384,17 @@ def classify_bowl(bowl_id):
             f"Processed: {processed_image_path}"
         )
 
-        # Step 3: Cloud classification.
+        # Step 3: Classify under the same lock as capture and persistence.
         print(
             "3. Classifying the processed image..."
         )
 
-        analysis = (simulated_detection.validate(simulated_detection.classify(processed_image_path))
-                    if SIM_MANUAL_FEEDING else analyze_food_image(processed_image_path))
+        if SIM_MANUAL_FEEDING:
+            analysis = simulated_detection.validate(simulated_detection.classify(processed_image_path))
+        elif app.state.ai_mode == "legacy":
+            analysis = analyze_food_image(processed_image_path)
+        else:
+            analysis = app.state.ai_provider.analyze(processed_image_path, detection_id, deadline)
 
         print(
             "Classification completed."

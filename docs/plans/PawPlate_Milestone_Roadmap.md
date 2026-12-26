@@ -1,10 +1,12 @@
 # PawPlate — canonical milestone roadmap
 
-Last updated December 22, 2026.
+Last updated December 25, 2026.
 
 This record preserves the original capstone roadmap recovered from the earlier conversation (December 20, 2026, 02:19 UTC), with later additions and progress recorded separately. It is authoritative for milestone numbering, sequence, and progress. Use the [group-approved design spec](../DESIGN_SPEC.md) for requirements and the [technical task and acceptance criteria plan](pawplate-milestones.md) for implementation and verification.
 
 ## Current checkpoint
+
+The [hybrid AI backend](../../backend/AI_INTEGRATION.md) is an unnumbered research integration. PawPlate_AI release numbers belong to the model repository. No feeder milestone advances through staging alone. AI-facing UI remains Phase 4 work.
 
 - Phase 1 foundation is established.
 - Phase 2 simulator development (2.0–2.7) is implemented; automated verification passed. The 2.8 phone checklist has been exercised in part, not fully verified. The additional 2.9 Figma redesign was implemented, manually demonstrated with the simulator, polished, and merged; the final phone checklist (including native time selection) remains open.
