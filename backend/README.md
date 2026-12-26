@@ -11,12 +11,14 @@ python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements.txt
 ```
 
-Camera capture requires Raspberry Pi OS camera support, a configured camera, and `rpicam-still` on the service user's PATH. Classification requires an OpenAI API key and network access. Supply the key through the service environment or the private `backend/.env` beside `analyze_food.py`. The startup checks below use neither.
+Camera capture requires Raspberry Pi OS camera support, a configured camera, and `rpicam-still` on the service user's PATH. The existing legacy classifier requires an OpenAI API key and network access. Supply the key through the service environment or the private `backend/.env` beside `analyze_food.py`. The startup checks below use neither.
+
+For isolated AI research, follow the [hybrid detection guide](AI_INTEGRATION.md). Select `PAWPLATE_AI_MODE=shadow` explicitly in staging. Leaving it unset retains the legacy cloud path. The simulator continues to use its deterministic images. Live Pi staging and deployment require separate approval.
 
 | Setting | Purpose |
 | --- | --- |
-| `OPENAI_API_KEY` | Required when a production scan calls the classifier. |
-| `OPENAI_MODEL` | Optional classifier model override. |
+| `OPENAI_API_KEY` | Required for legacy cloud scans only. |
+| `OPENAI_MODEL` | Optional legacy model override. |
 | `PAWPLATE_UART_PORT` | Optional production telemetry device. Supply it in the process environment only after the device and firmware are verified. |
 | `PAWPLATE_PI_IP` | Optional display address for the existing `raspberry_pi_ip` status field. It defaults to an empty string. This setting does not control the bind address. |
 
