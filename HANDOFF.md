@@ -4,6 +4,60 @@ Milestone 4 UI checked December 25, 2026. The repository and deployment inventor
 
 The [PawPlate milestone roadmap](docs/plans/PawPlate_Milestone_Roadmap.md) is authoritative for milestone numbering, sequence, and progress. The [technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md) retains the implementation tasks and verification criteria.
 
+## Hybrid AI backend · December 25, 2026
+
+The local branch `20261225-Hybrid_AI_Backend` starts at `8a5edc5`. [ADR 0015](docs/adr/0015-local-first-classification.md) and the [integration guide](backend/AI_INTEGRATION.md) describe this unnumbered research change. No UI, Supabase, firmware or live Pi changes were made. AI-facing UI stays in Phase 4.
+
+- Compared the handoff, source, tests and MIT license with [PawPlate_AI at 2525171](https://github.com/Best-ECE498-Team/PawPlate_AI/tree/252517101bf2be2d630c8934b89347b8bc547b48). Verified the private ZIP and staged graph, heads, manifest and Apple license. The model remains outside Git and restricted to research.
+- Explicitly select `shadow` for isolated staging. An unset mode retains legacy cloud behavior. New AI modes load the classifier once, preserve the scan lock and latest detection contract, and fail closed on readiness errors. Shadow guesses cannot permit feeding. Hybrid uploads require separate server policy and budgets.
+- Windows CPython 3.13.17 passed 26 inference, route, mocked cloud, simulator sync, command and notification tests with zero skips. Another 20 selected regressions passed with a test-only Linux terminal stub and Windows time-zone data. A synthetic route check exercised the mock HTTP transport, latest-record readback and timeout. Dependency checks passed. No paid requests were made.
+- **No live deployment approval.** The user approved temporary isolated Pi verification and cleanup only. Any further staging or deployment needs fresh scope approval. The deployment inventory below is historical.
+
+### Isolated Raspberry Pi verification · December 25, 2026
+
+On a Raspberry Pi 4 Model B Rev 1.4, Linux ARM64 6.18.34 and CPython 3.13.5, the approved test ran in a private directory under `/tmp`. The temporary environment used offline ARM64 wheels, a scratch home, no credentials, no dotenv and a network namespace with only loopback. Simulator HTTP used port 18765 and simulated serial devices. The host had no listener on the historically documented port 8000 at preflight. No attempt was made to start, stop, deploy to or change the live backend.
+
+The 44-file candidate matched the Windows workspace. SHA-256 of the sorted `sha256sum` listing was `38e9bbd7c016b938c4dca87db67619f373145422b572574520a655c59b756dda` for the backend Python sources, requirements, inference source, pins and MIT license. Linux initially preserved the ZIP's Windows backslashes. The offline [release verifier](backend/verify_ai_release.py) now normalizes member names after verifying the archive hash. Windows and Linux both passed the release check. Pi `pip check` passed.
+
+| Verification on Pi | Result |
+| --- | --- |
+| All 13 Linux modules in [AGENTS.md](AGENTS.md), including `test_simulator_offline`, via `python -B -m unittest -bv` from the staged backend | 54 passed in 181.374 s, zero skips. Covered PTY movement, feed interlocks, schedules, thermal and power faults, local cloud stand-in, lost replies, restart and deduplication. |
+| `python -B -m unittest -bv test_pawplate_inference test_ai_detection test_ai_fallback` with `PAWPLATE_S0_TEST_BUNDLE` set to the verified directory | 16 passed in 9.238 s, zero skips. Included real CPU inference, neutral shadow results, readiness failures, latest-record preservation, scan contention, image metadata removal, consent, expiry, budgets, rate limits, concurrent reservations, duplicates, malformed replies, offline, timeout and overage shutdown. |
+
+#### Classification and thermal replay
+
+The private PawPlate Web Benchmark v1 manifest matched SHA-256 `542236dd1b4b816aecb400e3da04727d00557c20ae85db0ab59fdf1f5fb75b1e`. All 80 image hashes matched, with 20 images per class. This reuses the earlier model-selection pilot. The scores cannot establish independent camera accuracy.
+
+The isolated in-process FastAPI client substituted an image path for camera capture. Each `POST /detect-food` still performed JPEG processing, the `center-v1` quality check, MobileCLIP-S0 FP32 Tip inference and result persistence. The test explicitly exercised `local_only` using the illustrative 0.02/0.04 bands in a disposable process. These are **uncommissioned** values. No feeding or actuator was enabled. Timing excludes camera exposure, tray movement, network transit and UI work.
+
+**Continuous load stopped during pass two.** The first pass returned 73 correct labels and seven abstentions in 80 scans. Warm single-scan median and p95 were 579 and 805 ms. The SoC started at 63.8 °C and reached 78.4 °C, crossing the test harness's conservative 78 °C stop. At that sample process RSS was 241.6 MiB and system swap use was zero. The [Pi firmware status](https://www.raspberrypi.com/documentation/computers/os.html#get_throttled) already reported `0x80000` before testing and showed the same value at the stop. That bit records a previous soft temperature limit event. No current throttle bit was set at the stop. This run does not establish sustained thermal headroom.
+
+**Paced API replay passed.** Run one first request and five warmups, then two round-robin passes across the four labels. Cycle bowl IDs 1–3. Between groups of three, pause if the sampled SoC temperature reaches 72 °C until it falls to 68 °C or below. These are test-only pauses. The application has no such pacing change. Readings include the server and in-process test client. Each image produced the same outcome in both passes.
+
+| Pilot class | Correct accepted / 20 | Incorrect accepted | Unclear |
+| --- | ---: | ---: | ---: |
+| Empty | 19 | 0 | 1 |
+| Milk | 15 | 0 | 5 |
+| Pâté | 19 | 0 | 1 |
+| Stew | 20 | 0 | 0 |
+
+Per pass, 73/80 (91.25%) were correct counting abstentions as misses. All 73 accepted labels were correct on this pilot. Six low margins (7.5%) qualified for fallback consideration and one capture failed quality screening. The local-only run made zero cloud calls. Black, gray and white synthetic frames all abstained. Of the 79 usable processed images, 76 had a correct top label before the margin gate.
+
+| Paced replay timing | Median | Nearest-rank p95 | Max |
+| --- | ---: | ---: | ---: |
+| 160 warm API scans | 584 ms | 807 ms | 900 ms |
+| 53 groups of three consecutive API scans | 1.830 s | 2.255 s | 2.293 s |
+
+The timing table excludes cooldowns. The 160 scans took 271.88 s including pauses. Imports took 5.77 s, lifespan startup 0.755 s and the first route call 761 ms. RSS was 161.3 MiB ready and 241.6/241.7 MiB after the two passes. A three-request replay cannot establish physical three-bowl p95.
+
+**Direct model cross-check.** On the original 80 files without API preprocessing or abstention, the CPU classifier matched 80/80 archived top labels and got 77/80 correct (96.25%). Two milk images were called pâté and one empty. Direct file-to-decision median/p95 were 522/615 ms. These raw predictions are separate from the gated API outcomes above.
+
+**Resource envelope.** The continuous run saved 144 scans including startup and warmups before the thermal stop. The complete paced workload (API, three blank images and direct replay) ran 420.18 s with 43 cooldowns. Across 835 samples at approximately 0.5 s intervals, the SoC peaked at 74.5 °C and all status readings were `0x80000`. Peak process RSS was 274.9 MiB, minimum system memory available was 2,664 MiB and swap use stayed at zero. The paced result does not clear the continuous-load limitation.
+
+**Hybrid route replay passed.** Reused a genuinely low-margin pilot image through the API with outbound HTTP intercepted. Missing policy and mismatched image permission made zero requests. A simulated disconnection and slow reply both saved `unclear` and kept their full reservations. The three-second fallback timeout produced a 3.54 s total scan. A valid synthetic reply reconciled the reserve to the mocked usage. The detection IDs matched the ledger and latest record. No real cloud request, charge, Supabase write or delayed upload occurred.
+
+**Cleanup and open gates.** The approved temporary Pi directory and the local private transfer archive were removed. Host listening ports matched preflight, including the absence of port 8000. The live backend was left untouched. Before activation, confirm reference-data rights, validate the actual enclosure under sustained load and test coexistence with the deployed service. Obtain separate hardware approval for camera framing, frozen calibration bands, an independent holdout with ambiguous images, physical timing and real feed interlocks. Paid provider behavior and production consent, prices and caps remain unverified. Keep live activation on hold.
+
 ## Repositories and deployment
 
 | Component | Location | Current state |

@@ -2,6 +2,8 @@
 
 This page retains the technical tasks and acceptance criteria. For authoritative milestone numbering, sequence, and current progress, use the [PawPlate milestone roadmap](PawPlate_Milestone_Roadmap.md).
 
+The [AI backend acceptance gates](../../backend/AI_INTEGRATION.md#before-hardware-use) supplement scan verification. They leave this sequence unchanged. AI-facing UI stays in Phase 4.
+
 The proposed goal is a capstone demo where a user connects to a feeder, scans all three bowls, sees feeder activity, and schedules a feed that the hardware actually executes. The app already supports local scans and history. Supabase was reachable through MCP. The app talks to the Raspberry Pi, and the Pi-to-Supabase and live phone-to-feeder workflows still need verification. [App overview](../../README.md) · [Verified scan and storage fixes](https://github.com/Best-ECE498-Team/CatFeeder_UI/pull/4)
 
 | Milestone | Complete when | Tasks |

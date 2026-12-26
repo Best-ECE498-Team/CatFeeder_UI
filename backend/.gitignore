@@ -1,6 +1,8 @@
 .env
 .env.*
 .venv/
+.venv-ai/
+.ai-stage/
 venv/
 __pycache__/
 *.py[cod]

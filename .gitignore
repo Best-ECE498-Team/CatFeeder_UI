@@ -1,0 +1,12 @@
+# Private PawPlate research releases and derived weights, wherever staged.
+models/
+**/bundle/LICENSE_MODELS
+**/bundle/SHA256SUMS
+pawplate-m3-*/
+pawplate-m3-*.zip
+*.onnx
+*.onnx.data
+*.npz
+*.pt
+*.pth
+*.safetensors
