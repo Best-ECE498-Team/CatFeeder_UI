@@ -22,6 +22,21 @@ The proposed goal is a capstone demo where a user connects to a feeder, scans al
 - **AC-05** A scheduled feed executes once across retries or restarts, and the app shows whether the feeder accepted and executed it.
 - **AC-06** A teammate independently completes the demo using the documented setup and verifies the expected results.
 
+## Phase 4 acceptance checks
+
+Use the canonical roadmap's milestone numbering. Exercise each row in order on the merged Phase 3 baseline. Keep fixtures isolated from the live feeder. For each cloud read or write, exercise the owner, a second assigned feeder where applicable, and a non-owner.
+
+| Milestone | Observable check |
+| --- | --- |
+| 4.0 | Sign in, cold-start with a restored session, switch between two assigned feeders, and sign out. The five tabs use the same selection. An unassigned account sees an empty state, and missing readings stay unavailable. |
+| 4.1 | Inspect fresh, missing, and unclear bowl results. Cancel the feed confirmation, then confirm one simulator feed. An ambiguous retry uses the same request ID, and a remote bowl without scan support shows no scan action. |
+| 4.2 | Create, edit, disable, and delete a schedule in each supported connection mode. Verify the next feeding in the feeder time zone and one dispatch after restart. |
+| 4.3 | Filter feeding, scans, schedule changes, and faults within 30 days. Preserve feeder and account isolation when switching and show one entry for a retry of the same event. |
+| 4.4 | Exercise denied and granted permission, token registration and removal, per-event preferences, and one notification per eligible event on supported builds. |
+| 4.5 | Check screen-reader labels, focus and target sizes, large text, contrast, and text or icon cues for warnings. |
+| 4.6 | Disconnect the phone and simulator separately, check the last-sync time and retained data, reconnect, and verify recovery. Direct local development data stays in its own connection mode. |
+| 4.7 | Compare all 15 linked Figma screens, test narrow and large-text layouts, and rerun automated checks, both native exports, and the guarded diagnostics regression. Record phone and deployment work deferred by the current request. |
+
 ## T01 Make app checks reproducible
 
 - Depends on: none

@@ -7,12 +7,12 @@ export function mountProvider(Provider) {
   return { read: () => app.read().props.value };
 }
 
-export function mountScreen(Screen, getContext) {
-  return mount(Screen, getContext);
+export function mountScreen(Screen, getContext, getCloudWorkspace) {
+  return mount(Screen, getContext, getCloudWorkspace);
 }
 
-function mount(Component, getContext) {
-  const render = { slots: [], effects: [], focusEffects: [], index: 0, getContext };
+function mount(Component, getContext, getCloudWorkspace) {
+  const render = { slots: [], effects: [], focusEffects: [], index: 0, getContext, getCloudWorkspace };
   let blur = [];
 
   function read() {
@@ -63,8 +63,10 @@ export function useEffect(effect) {
 
 export const useMemo = (create) => create();
 export const useCallback = (callback) => callback;
-export const createContext = () => ({ Provider: "PawPlateContextProvider" });
-export const useContext = () => currentRender.getContext?.();
+export const createContext = (fallback) => ({ Provider: "PawPlateContextProvider", fallback });
+export const useContext = (context) => context.fallback
+  ? currentRender?.getCloudWorkspace?.() ?? context.fallback
+  : currentRender.getContext?.();
 export function useFocusEffect(effect) {
   currentRender.focusEffects.push(effect);
 }

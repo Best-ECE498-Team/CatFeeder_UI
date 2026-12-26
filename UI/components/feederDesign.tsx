@@ -1,12 +1,24 @@
-import type { ReactNode } from "react";
+import { useMemo, type ReactNode } from "react";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
+import Svg, { Circle, Path } from "react-native-svg";
+import { PanelUITheme } from "panelui-native/theme";
+import { Badge } from "panelui-native/components/badge";
+import { Uniwind, useUniwind } from "uniwind";
 import { getFoodClassDisplayName, type FoodClass } from "../services/pawplateApi";
 
 export const colors = {
-  background: "#f5f9f8", panel: "#fff", ink: "#163d3c", muted: "#526c6b",
+  background: "#f5f9f8", panel: "#ffffff", ink: "#163d3c", muted: "#526c6b",
   border: "#dce8e5", teal: "#08776f", mint: "#e1f5ef", hero: "#c9f2e6",
   amber: "#a34c16", peach: "#ffedda", disabled: "#e2eeec",
+  onTeal: "#ffffff", danger: "#a73d38",
+};
+
+export const darkColors: typeof colors = {
+  background: "#102321", panel: "#19302d", ink: "#e5f4ee", muted: "#acc9c0",
+  border: "#36524c", teal: "#83dcca", mint: "#23443e", hero: "#285149",
+  amber: "#fac296", peach: "#422c21", disabled: "#2b403c", onTeal: "#102321", danger: "#ffb4ab",
 };
 
 const icons = {
@@ -49,7 +61,9 @@ const icons = {
 export type FeederIconName = keyof typeof icons;
 
 export function FeederIcon({ name, size = 20 }: { name: FeederIconName; size?: number }) {
-  return <Image source={icons[name]} style={{ width: size, height: size }} accessible={false} contentFit="contain" />;
+  const { colors, dark } = useFeederTheme();
+  return <Image source={icons[name]} style={{ width: size, height: size }} tintColor={dark ? colors.teal : undefined}
+    accessible={false} contentFit="contain" />;
 }
 
 export function PawPlateCat() {
@@ -71,14 +85,31 @@ const cat = StyleSheet.create({
   rightPaw: { position: "absolute", top: 58.4, left: 68.5, width: 23.0252, height: 24.1428 },
 });
 
-export function ScreenHeading({ title, simulator, leading }: { title: string; simulator?: boolean; leading?: ReactNode }) {
+export function ScreenHeading({ title, simulator, leading, large }: { large?: boolean; title: string; simulator?: boolean; leading?: ReactNode }) {
+  const { colors, dark, design } = useFeederTheme();
   return (
     <View style={design.heading}>
-      <View style={design.headingTitle}>
-        {leading}
-        <Text accessibilityRole="header" style={design.screenTitle}>{title}</Text>
+      <View style={design.headingContent}>
+        <View style={design.headingTitle}>
+          {leading}
+          <Text accessibilityRole="header" style={[design.screenTitle, large && { fontSize: 29 }]}>{title}</Text>
+        </View>
+        {simulator ? <Badge variant="secondary" className="self-center rounded-full px-3 py-1">Simulator</Badge> : null}
       </View>
-      {simulator ? <Text style={design.badge}>Simulator</Text> : null}
+      <Pressable accessibilityRole="switch" accessibilityLabel="Dark mode" accessibilityState={{ checked: dark }}
+        onPress={() => {
+          const theme = dark ? "light" : "dark";
+          PanelUITheme.setTheme(dark ? "grass" : "grass-dark");
+          void AsyncStorage.setItem(themeKey, theme).catch(() => {});
+        }} style={({ pressed }) => [design.themeSwitch, pressed && design.themeSwitchPressed]}>
+        <Svg width={22} height={22} viewBox="0 0 24 24" accessible={false} fill="none"
+          stroke={colors.teal} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
+          {dark ? <Path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z" /> : <>
+            <Circle cx={12} cy={12} r={4} />
+            <Path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.93 4.93l1.42 1.42m11.3 11.3 1.42 1.42m0-14.14-1.42 1.42m-11.3 11.3-1.42 1.42" />
+          </>}
+        </Svg>
+      </Pressable>
     </View>
   );
 }
@@ -97,27 +128,65 @@ export function foodLabel(food: FoodClass) {
   }
 }
 
-export const design = StyleSheet.create({
+function makeDesign(colors: typeof darkColors) {
+  return StyleSheet.create({
   page: { flex: 1, backgroundColor: colors.background },
   container: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 24 },
-  heading: { minHeight: 52, marginBottom: 9, flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 8 },
+  cloudPage: { paddingHorizontal: 18, paddingTop: 6, paddingBottom: 24, gap: 12 },
+  back: { width: 24, minHeight: 44, alignItems: "center", justifyContent: "center" },
+  heading: { minHeight: 44, flexDirection: "row", alignItems: "flex-start", gap: 8 },
+  headingContent: { flex: 1, minHeight: 44, flexDirection: "row", flexWrap: "wrap", alignItems: "center", alignContent: "center", gap: 8 },
   headingTitle: { flexGrow: 1, flexShrink: 1, minWidth: 148, flexDirection: "row", alignItems: "center", gap: 8 },
-  screenTitle: { flexShrink: 1, fontSize: 26, fontWeight: "700", letterSpacing: -0.7, color: colors.ink },
-  badge: { backgroundColor: colors.disabled, borderRadius: 16, paddingHorizontal: 17, paddingVertical: 5, color: "#32615f", fontSize: 12, fontWeight: "600" },
-  section: { marginTop: 27, marginBottom: 13 },
+  screenTitle: { flexShrink: 1, fontSize: 26, fontFamily: "Inter_700Bold", letterSpacing: -0.4, color: colors.ink },
+  badge: { backgroundColor: colors.disabled, borderRadius: 16, paddingHorizontal: 16, paddingVertical: 5, color: colors.ink, fontSize: 12, fontWeight: "600" },
+  themeSwitch: { width: 44, height: 44, borderRadius: 22, alignItems: "center", justifyContent: "center", backgroundColor: colors.mint },
+  themeSwitchPressed: { backgroundColor: colors.hero },
+  section: { marginTop: 20, marginBottom: 12 },
   sectionTitle: { fontSize: 20, color: colors.ink, fontWeight: "700", letterSpacing: -0.4 },
+  groupTitle: { fontSize: 18, lineHeight: 23, color: colors.ink, fontFamily: "Inter_700Bold", letterSpacing: -0.25 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  card: { backgroundColor: colors.panel, borderWidth: 1, borderColor: colors.border, borderRadius: 19 },
-  divider: { borderBottomWidth: 1, borderBottomColor: colors.border },
-  text: { color: colors.ink, fontSize: 14 },
+  card: { backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: 18, borderCurve: "continuous" },
+  group: { overflow: "hidden", backgroundColor: colors.panel, borderRadius: 18, borderWidth: 0, borderCurve: "continuous" },
+  divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },
+  text: { fontFamily: "Inter_400Regular", color: colors.ink, fontSize: 14, lineHeight: 18 },
+  label: { fontFamily: "Inter_600SemiBold", color: colors.ink, fontSize: 14, lineHeight: 18 },
+  caption: { fontFamily: "Inter_400Regular", color: colors.muted, fontSize: 12, lineHeight: 16 },
   muted: { color: colors.muted, fontSize: 13 },
+  detail: { fontFamily: "Inter_400Regular", color: colors.muted, fontSize: 13, lineHeight: 17 },
   value: { color: colors.ink, fontSize: 15, fontWeight: "700" },
   error: { color: colors.amber, fontSize: 14 },
   iconTile: { width: 40, height: 40, borderRadius: 13, backgroundColor: colors.mint, justifyContent: "center", alignItems: "center" },
-  button: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 13, justifyContent: "center", alignItems: "center", backgroundColor: colors.teal },
+  primary: { minHeight: 48, borderRadius: 13, backgroundColor: colors.teal },
+  button: { minHeight: 44, paddingHorizontal: 12, paddingVertical: 9, borderRadius: 13, borderCurve: "continuous", justifyContent: "center", alignItems: "center", backgroundColor: colors.teal },
   secondary: { backgroundColor: colors.mint },
   disabled: { backgroundColor: colors.disabled },
-  buttonText: { color: colors.panel, textAlign: "center", fontWeight: "700", fontSize: 14 },
+  buttonText: { color: colors.onTeal, textAlign: "center", fontFamily: "Inter_700Bold", fontSize: 14 },
   secondaryText: { color: colors.teal },
   disabledText: { color: colors.muted },
-});
+  });
+}
+
+export const design = makeDesign(colors);
+const light = { colors, design, dark: false };
+const dark = { colors: darkColors, design: makeDesign(darkColors), dark: true };
+export type FeederTheme = typeof light;
+
+const themeKey = "pawplate:appearance:v1";
+
+export async function restoreFeederTheme() {
+  const saved = await AsyncStorage.getItem(themeKey).catch(() => null);
+  if (Uniwind.hasAdaptiveThemes && (saved === "dark" || saved === "light")) {
+    PanelUITheme.setTheme(saved === "dark" ? "grass-dark" : "grass");
+  }
+}
+
+export function useFeederTheme(): FeederTheme {
+  const { theme } = useUniwind();
+  return theme === "dark" || theme === "grass-dark" ? dark : light;
+}
+
+export function useFeederStyles<T>(makeStyles: (theme: FeederTheme) => T) {
+  const theme = useFeederTheme();
+  const styles = useMemo(() => makeStyles(theme), [makeStyles, theme]);
+  return { ...theme, styles };
+}

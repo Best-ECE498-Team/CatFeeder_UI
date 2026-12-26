@@ -11,7 +11,7 @@ Make the smallest change that meets the request. Verify observable behavior usin
 - PawPlate is an Expo app for an automatic wet-food feeder. `UI/` contains the mobile app, `backend/` contains Pi gateway and simulator sources, and `docs/` contains design and verification notes.
 - In `UI/`, run `npm test`, `npx tsc --noEmit`, and `npx expo export --platform android --platform ios`. The package has no dedicated lint script.
 - In `backend/` on Linux with FastAPI, Uvicorn, and HTTPX available, run `python -B -m unittest -v test_fault_recovery test_power_monitoring test_thermal_monitoring test_integrated_detection test_feeding_schedules test_manual_feeding test_bowl_positioning test_simulate_telemetry test_temperature_telemetry`.
-- In `backend/`, run `python -B -m unittest -v test_simulator_cloud test_simulator_commands` for the simulator cloud sync and remote command checks.
+- In `backend/`, run `python -B -m unittest -v test_simulator_cloud test_simulator_commands test_push_notifications` for simulator cloud sync, remote commands, and push dispatch checks.
 - On Linux, include `test_simulator_offline` for the pseudo-terminal simulator’s outage and restart coverage.
 - Use the [glossary](GLOSSARY.md) for terms with a specific meaning in this project.
 - Use the [PawPlate milestone roadmap](docs/plans/PawPlate_Milestone_Roadmap.md) as the authority for milestone numbering, sequence, and progress. Use the [technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md) for implementation tasks and verification criteria.

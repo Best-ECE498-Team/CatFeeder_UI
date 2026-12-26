@@ -1,3 +1,4 @@
+import { useCloudStatus } from "../../state/useFeederDiagnostics";
 import { useFocusEffect } from "expo-router";
 import { useCallback, useState, type ReactNode } from "react";
 import {
@@ -9,11 +10,14 @@ import {
   View,
 } from "react-native";
 
-import { colors, design, FeederIcon, foodLabel, formatTime, ScreenHeading } from "../../components/feederDesign";
+import { FeederIcon, foodLabel, formatTime, ScreenHeading, type FeederTheme, useFeederStyles } from "../../components/feederDesign";
+import { FeederCard } from "../../components/feederPrimitives";
 import { CloudBowls } from "../../components/CloudTelemetry";
+import { useCloudWorkspace } from "../../state/CloudWorkspace";
+import { ConfirmFeed, FeederSheet } from "../../components/FeederSheet";
 import { CloudFeed } from "../../components/CloudCommands";
 import { loadCloudCommands } from "../../services/cloudCommands";
-import { loadCloudBowls } from "../../services/cloudTelemetry";
+import { isCloudStatusFresh, loadCloudBowls } from "../../services/cloudTelemetry";
 import { useCloudTelemetry } from "../../state/useCloudTelemetry";
 import type { BowlId } from "../../services/bowlStorageService";
 import { FEED_OUTCOME_LABELS } from "../../services/historyStorageService";
@@ -24,11 +28,38 @@ import {
 } from "../../services/pawplateApi";
 import { usePawPlate } from "../../state/PawPlateContext";
 
+import { FeederSelector } from "../../components/FeederSelector";
+
 const BOWL_IDS: BowlId[] = [1, 2, 3];
 
 export default function BowlsScreen() {
+  const { local } = useCloudWorkspace();
+  return local ? <LocalBowls /> : <RemoteBowls />;
+}
+
+function RemoteBowls() {
+  const { design, styles } = useFeederStyles(makeStyles);
   const cloudBowls = useCloudTelemetry(loadCloudBowls);
   const cloudCommands = useCloudTelemetry(loadCloudCommands);
+  const cloudStatus = useCloudStatus();
+  const row = cloudStatus?.data?.[0];
+  const fresh = isCloudStatusFresh(row, cloudStatus?.failed) && row?.details?.hardware?.board_link === "online";
+  const feeder = cloudCommands?.data?.[0];
+  return <ScrollView style={design.page} contentContainerStyle={design.cloudPage} contentInsetAdjustmentBehavior="automatic">
+    <ScreenHeading title="Bowls" />
+    <FeederSelector status={cloudStatus} />
+    {feeder && cloudCommands
+      ? <CloudFeed key={`${cloudCommands.userId}:${feeder.id}`} feeder={feeder}
+          userId={cloudCommands.userId} reportedAt={row?.occurred_at} stale={!fresh || cloudCommands.failed} bowls={cloudBowls?.data ?? []} />
+      : <CloudBowls snapshot={cloudBowls} />}
+    {cloudBowls?.failed && feeder ? <Text accessibilityRole="alert" style={design.error}>Cloud refresh failed. Any shown scans are saved results.</Text> : null}
+    <FeederCard style={[design.group, styles.scanInfo]}><Text style={design.detail}>Bowl scans are available in local development mode.</Text></FeederCard>
+    {!cloudBowls?.data && !cloudBowls?.failed ? <Text style={design.muted}>Loading bowl results...</Text> : null}
+  </ScrollView>;
+}
+
+export function LocalBowls() {
+  const { design, styles } = useFeederStyles(makeStyles);
   const {
     bowlResults, bowlErrors, scanningBowlId, scanBowl, status, connectionState,
     refreshStatus, manualFeed, isFeeding, runManualFeed,
@@ -38,6 +69,11 @@ export default function BowlsScreen() {
   const integratedDetection = status?.food_detection === "simulator";
   const scanBusy = scanningBowlId !== null || isScanningAll || isFeeding;
   const feedBusy = scanBusy || manualFeed?.pending || connectionState !== "connected";
+  const [target, setTarget] = useState<BowlId>();
+  const [showResult, setShowResult] = useState(false);
+  const analysis = target && bowlResults[target]?.analysis;
+  const blocked = Boolean(!simulator || feedBusy || (analysis?.foodClass === "empty_bowl" && !analysis.uncertain));
+  const close = () => { setTarget(undefined); setShowResult(false); };
   const [refreshMessage, setRefreshMessage] = useState("");
 
   useFocusEffect(useCallback(() => { void refreshStatus("poll"); }, [refreshStatus]));
@@ -48,9 +84,26 @@ export default function BowlsScreen() {
   return (
     <ScrollView style={design.page} contentContainerStyle={styles.container}>
       <ScreenHeading title="Bowls" simulator={isSimulatorStatus(status)} />
-      <CloudBowls snapshot={cloudBowls} />
-      {cloudCommands?.data?.map((feeder) => <CloudFeed key={`${cloudCommands.userId}:${feeder.id}`}
-        feeder={feeder} userId={cloudCommands.userId} stale={cloudCommands.failed} />)}
+      <FeederSheet title={target ? "Confirm feeding" : "Feeding request"} open={!!target || showResult}
+        onClose={close}>
+        {target ? <ConfirmFeed position={target} disabled={blocked} onCancel={close}
+          detail={analysis ? analysis.uncertain ? "Unclear result" : foodLabel(analysis.foodClass) : "No saved scan"}
+          onConfirm={() => {
+            if (blocked) return;
+            setTarget(undefined);
+            setShowResult(true);
+            void runManualFeed(target);
+          }} /> : manualFeed ? <>
+          <Text accessibilityLiveRegion="polite" style={design.value}>Bowl {manualFeed.bowlId} · {manualFeed.phase === "feeding"
+            ? "Feeding in progress…" : manualFeed.phase === "checking" ? "Checking…" : manualFeed.phase === "pending"
+              ? "Feed result pending" : FEED_OUTCOME_LABELS[manualFeed.phase]}</Text>
+          {manualFeed.message ? <Text style={design.text}>{manualFeed.message}</Text> : null}
+          {manualFeed.pending && !isFeeding ? <Pressable accessibilityRole="button" disabled={scanBusy}
+            style={styles.retryButton} onPress={() => void runManualFeed()}>
+            <Text style={styles.retryButtonText}>Check feed result</Text>
+          </Pressable> : null}
+        </> : null}
+      </FeederSheet>
       <View style={styles.stack}>
         {!integratedDetection ? <Text style={styles.text}>
           {simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}
@@ -100,7 +153,7 @@ export default function BowlsScreen() {
           const feed = simulator ? (
             <Pressable accessibilityRole="button" accessibilityLabel={`Simulate feeding from Bowl ${bowlId}${empty ? ", last scan was empty. Rescan after refilling." : ""}`}
               accessibilityState={{ disabled: Boolean(feedDisabled) }} disabled={feedDisabled}
-              onPress={() => void runManualFeed(bowlId)} style={[styles.scanButton, styles.action, feedDisabled && styles.buttonDisabled]}>
+              onPress={() => setTarget(bowlId)} style={[styles.scanButton, styles.action, feedDisabled && styles.buttonDisabled]}>
               <Text style={[styles.scanButtonText, feedDisabled && design.disabledText]}>
                 {isFeeding && bowlFeed?.phase === "feeding" ? "Feeding…" : "Feed"}
               </Text>
@@ -142,6 +195,7 @@ function BowlScanCard({
   feed?: ReactNode;
   feedStatus?: ReactNode;
 }) {
+  const { colors, design, styles } = useFeederStyles(makeStyles);
   return (
     <View style={styles.card}>
       <View style={design.row}>
@@ -210,6 +264,7 @@ function FoodDetectionResult({
 }: {
   detection: FoodDetectionResponse;
 }) {
+  const { styles } = useFeederStyles(makeStyles);
   return (
     <View style={styles.result}>
       <Text style={styles.mutedText}>
@@ -228,8 +283,9 @@ function FoodDetectionResult({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = ({ colors, design }: FeederTheme) => StyleSheet.create({
   container: design.container,
+  scanInfo: { padding: 12, backgroundColor: colors.mint },
   stack: { gap: 15 },
   text: design.text,
   card: { ...design.card, padding: 15, gap: 15 },

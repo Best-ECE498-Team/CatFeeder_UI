@@ -1,7 +1,7 @@
 import { ActivityIndicator, Text, View } from "react-native";
 
 import type { ConnectionState } from "../state/PawPlateContext";
-import { colors, design } from "./feederDesign";
+import { useFeederTheme } from "./feederDesign";
 
 export function ConnectionStatus({
   state,
@@ -10,6 +10,7 @@ export function ConnectionStatus({
   state: ConnectionState;
   isLoading?: boolean;
 }) {
+  const { colors, design } = useFeederTheme();
   const label = getConnectionLabel(state);
 
   return (

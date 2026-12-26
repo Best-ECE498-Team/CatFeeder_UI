@@ -55,18 +55,27 @@ This record preserves the original capstone roadmap recovered from the earlier c
 
 ## Phase 4 — App completion
 
-The Figma redesign and simulator implementation already address portions of these objectives. Keep the original phase for remaining functional gaps and validation rather than duplicate completed work.
+Milestone 2.9 established the existing visual design. Phase 3 implemented Supabase authentication, telemetry, remote commands and offline synchronization, but the cloud controls were added alongside the local UI. Phase 4 completes the app as one cohesive experience without reimplementing working backend functionality. Retain the original milestone numbers and design-spec requirements.
 
-| Milestone | Objective |
-|---|---|
-| 4.0 — Dashboard completion | Display bowl contents, temperatures, positions, battery and operating status |
-| 4.1 — Bowl management | Individual bowl results, confidence, scan timestamps and unclear classifications |
-| 4.2 — Scheduling UI | Schedule management and upcoming feeding events |
-| 4.3 — History tracking | Feeding events, schedule changes and faults over the previous 30 days |
-| 4.4 — Push notifications | Feeding events and abnormal conditions |
-| 4.5 — Accessibility | Readable fonts, scalable text, contrast and indicators beyond color |
-| 4.6 — Connection experience | Loading/disconnected states, stale-data indicators and reconnection |
-| 4.7 — UI refinement | Navigation, responsive layouts and visual consistency |
+**Design reference:** [Milestone 4 · Cloud UI (School Figma file)](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-2). The eight [core screens](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=9-3) and seven [supporting states](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs?node-id=10-2) are editable designs, not implemented or tested app features. Preserve the PawPlate branding, existing assets, five-tab navigation and compact Home dashboard.
+
+| Milestone | Objective | Acceptance criteria |
+|---|---|---|
+| 4.0 — Authentication, feeder selection and dashboard completion | Provide dedicated sign-in, secure session restoration, sign-out and authorized feeder selection. Unify the Home dashboard using the selected feeder's actual data. | Cloud access requires authentication; unassigned accounts show an empty state. Home displays upcoming feeding, bowl contents, temperatures, position, battery and operating status in a compact layout. Feeder selection applies consistently across tabs. Unsupported or missing readings are marked unavailable, not fabricated. |
+| 4.1 — Bowl management | Integrate individual bowl results, confidence, scan timestamps, unclear classifications and manual feeding controls into the existing bowl cards. | Show available actions for the active connection and feeder. Require feeding confirmation; distinguish pending, completed, failed and unconfirmed requests. Preserve safety interlocks and duplicate-request prevention. Do not present local-only scans as remotely supported. |
+| 4.2 — Scheduling UI | Unify local and remote schedule creation, editing, enable/disable, deletion and upcoming feeding events. | Use one consistent schedule interface with bowl selection, native time selection where supported, feeder timezone and validation. Show saved, pending or failed changes truthfully; preserve scheduling and duplicate-dispatch safeguards. |
+| 4.3 — History tracking | Present a unified, selected-feeder activity timeline for feeding, scans, schedule changes and faults over the previous 30 days. | Provide date and activity filters, timestamps and outcomes. Avoid duplicate synchronized events, distinguish unavailable data and preserve account/feeder isolation. |
+| 4.4 — Push notifications | Deliver feeding outcomes and abnormal-condition notifications with user-configurable preferences. | Handle notification permission, registration, preferences and relevant event delivery. Test on supported builds; use an Expo development build when Expo Go cannot support the required push functionality. Record any unverified device behavior. |
+| 4.5 — Accessibility | Maintain readable fonts, scalable text, accessible controls and adequate contrast; communicate status through text/icons as well as color. | Verify screen-reader labels, touch targets, text scaling, responsive layout and warnings that do not depend on color alone. |
+| 4.6 — Connection experience | Provide explicit cloud, local development and offline states; unify loading, stale-data indicators, connection testing and reconnection. | Keep cloud and local/test data separate; show last-sync timestamps and last-known data without claiming live status. Retain secure access and offline synchronization safeguards. Preserve isolated simulator operation and explicit local development connection settings. |
+| 4.7 — UI refinement | Apply the updated Figma designs across navigation, layouts, Settings and detailed Hardware Diagnostics; complete regression verification. | Verify all 15 design references, responsive layouts, original diagnostics and guarded recovery controls, session behavior, feeder-scoped data, feed and schedule workflows, outage states and accessibility. Record automated results and a comprehensive manual phone checklist in HANDOFF.md. |
+
+### Phase 4 implementation and verification
+
+- Work through 4.0–4.7 sequentially on one Phase 4 branch from the merged Phase 3 baseline; retain original milestone numbering. One Codex request may cover the entire phase, with tests and checkpoints after each milestone.
+- Refer to the group-approved design spec, corresponding technical task and acceptance criteria plan, existing code, and Figma references. Reconcile the technical plan to this canonical roadmap before implementation.
+- Reuse the working Supabase authentication, owner-scoped authorization, command idempotency, synchronization and local API contracts. Make only necessary backend/data-contract changes for genuine UI requirements; do not invent telemetry, expose server credentials, or weaken access controls and safety behavior.
+- Verify the candidate app with automated tests, type checking, supported mobile builds and isolated simulator/cloud integration as applicable. Preserve physical feeder operation and the live Pi service; defer live deployment and manual phone verification until the user approves. Keep unresolved requirements visible in HANDOFF.md rather than marking them complete without evidence.
 
 ## Phase 5 — Pre-integration verification
 

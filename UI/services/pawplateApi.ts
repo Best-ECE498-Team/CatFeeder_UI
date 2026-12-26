@@ -54,6 +54,7 @@ type HardwareStatus = {
 export type PawPlateStatus = {
   device: string;
   connected: boolean;
+  detection_in_progress?: boolean;
   raspberry_pi_ip: string;
   bowl_id: number;
   food_detected: boolean;
@@ -234,7 +235,7 @@ export async function getPawPlateStatus(): Promise<PawPlateStatus> {
   };
 }
 
-function parseFaultMonitor(value: unknown): FaultMonitor | undefined {
+export function parseFaultMonitor(value: unknown): FaultMonitor | undefined {
   if (!isRecord(value) || !Array.isArray(value.active) || typeof value.observed !== "boolean" ||
       typeof value.can_recover !== "boolean" || !value.active.every((item) => SIMULATOR_FAULTS.includes(item))) return;
   const active = [...new Set<SimulatorFault>(value.active)];
@@ -278,7 +279,7 @@ export async function requestManualFeed(requestId: string, bowlId: BowlId, check
   return { status, detail, finished_at } as ManualFeedResult;
 }
 
-function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
+export function parseHardwareStatus(value: unknown): HardwareStatus | undefined {
   if (!isRecord(value)) return;
 
   const { board_link, sample_age_ms, temperatures, thermal, power } = value;

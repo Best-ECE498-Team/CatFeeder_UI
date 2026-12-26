@@ -1,0 +1,129 @@
+@import "tailwindcss";
+@import "uniwind";
+@import "panelui-native/theme.css";
+
+@source "./node_modules/panelui-native/src";
+
+@layer theme {
+  :root {
+    @variant light {
+      --color-background: #f5f9f8;
+      --color-foreground: #163d3c;
+      --color-card: #ffffff;
+      --color-card-foreground: #163d3c;
+      --color-popover: #ffffff;
+      --color-popover-foreground: #163d3c;
+      --color-primary: #08776f;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: #e1f5ef;
+      --color-secondary-foreground: #08776f;
+      --color-muted: #e2eeec;
+      --color-muted-foreground: #526c6b;
+      --color-accent: #c9f2e6;
+      --color-accent-foreground: #163d3c;
+      --color-warning: #ffedda;
+      --color-warning-foreground: #a34c16;
+      --color-border: #dce8e5;
+      --color-input: #dce8e5;
+      --color-ring: #08776f;
+      --color-overlay: #ffffff;
+      --color-overlay-foreground: #163d3c;
+      --color-warning-subtle: #ffedda;
+      --color-success-subtle: #e1f5ef;
+      --color-success-foreground: #08776f;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 14px;
+      --radius-xl: 18px;
+      --radius-2xl: 22px;
+      --radius-3xl: 28px;
+    }
+
+    @variant grass {
+      --color-background: #f5f9f8;
+      --color-foreground: #163d3c;
+      --color-card: #ffffff;
+      --color-card-foreground: #163d3c;
+      --color-popover: #ffffff;
+      --color-popover-foreground: #163d3c;
+      --color-primary: #08776f;
+      --color-primary-foreground: #ffffff;
+      --color-secondary: #e1f5ef;
+      --color-secondary-foreground: #08776f;
+      --color-muted: #e2eeec;
+      --color-muted-foreground: #526c6b;
+      --color-accent: #c9f2e6;
+      --color-accent-foreground: #163d3c;
+      --color-warning: #ffedda;
+      --color-warning-foreground: #a34c16;
+      --color-border: #dce8e5;
+      --color-input: #dce8e5;
+      --color-ring: #08776f;
+      --color-overlay: #ffffff;
+      --color-overlay-foreground: #163d3c;
+      --color-warning-subtle: #ffedda;
+      --color-success-subtle: #e1f5ef;
+      --color-success-foreground: #08776f;
+    }
+
+    @variant dark {
+      --color-background: #102321;
+      --color-foreground: #e5f4ee;
+      --color-card: #19302d;
+      --color-card-foreground: #e5f4ee;
+      --color-popover: #19302d;
+      --color-popover-foreground: #e5f4ee;
+      --color-primary: #83dcca;
+      --color-primary-foreground: #102321;
+      --color-secondary: #23443e;
+      --color-secondary-foreground: #83dcca;
+      --color-muted: #2b403c;
+      --color-muted-foreground: #acc9c0;
+      --color-accent: #285149;
+      --color-accent-foreground: #e5f4ee;
+      --color-warning: #422c21;
+      --color-warning-foreground: #fac296;
+      --color-border: #36524c;
+      --color-input: #526f68;
+      --color-ring: #83dcca;
+      --color-overlay: #19302d;
+      --color-overlay-foreground: #e5f4ee;
+      --color-warning-subtle: #422c21;
+      --color-success-subtle: #23443e;
+      --color-success-foreground: #83dcca;
+      --radius-sm: 8px;
+      --radius-md: 12px;
+      --radius-lg: 14px;
+      --radius-xl: 18px;
+      --radius-2xl: 22px;
+      --radius-3xl: 28px;
+    }
+
+    @variant grass-dark {
+      --color-background: #102321;
+      --color-foreground: #e5f4ee;
+      --color-card: #19302d;
+      --color-card-foreground: #e5f4ee;
+      --color-popover: #19302d;
+      --color-popover-foreground: #e5f4ee;
+      --color-primary: #83dcca;
+      --color-primary-foreground: #102321;
+      --color-secondary: #23443e;
+      --color-secondary-foreground: #83dcca;
+      --color-muted: #2b403c;
+      --color-muted-foreground: #acc9c0;
+      --color-accent: #285149;
+      --color-accent-foreground: #e5f4ee;
+      --color-warning: #422c21;
+      --color-warning-foreground: #fac296;
+      --color-border: #36524c;
+      --color-input: #526f68;
+      --color-ring: #83dcca;
+      --color-overlay: #19302d;
+      --color-overlay-foreground: #e5f4ee;
+      --color-warning-subtle: #422c21;
+      --color-success-subtle: #23443e;
+      --color-success-foreground: #83dcca;
+    }
+  }
+}

@@ -2,6 +2,8 @@ import { useFocusEffect } from "expo-router";
 import { useCallback, useState } from "react";
 import { AppState } from "react-native";
 
+import { CLOUD_STATUS_MAX_AGE, isCloudStatusFresh, loadCloudStatus, type CloudStatusRow } from "../services/cloudTelemetry";
+import { useCloudTelemetry } from "./useCloudTelemetry";
 import { usePawPlate } from "./PawPlateContext";
 import { isSimulatorStatus, type TemperatureReading } from "../services/pawplateApi";
 
@@ -34,6 +36,38 @@ export const FAULT_MESSAGES = {
 };
 export const POWER_SOURCE = { wall: "Wall adapter", battery: "Backup battery", offline: "No feeder power", unknown: "Unknown" };
 export const CHARGE_STATE = { charging: "Charging", full: "Full", discharging: "Discharging", depleted: "Depleted", unknown: "Unknown" };
+
+// Expire cached readings even when the next poll is still in flight.
+export function useCloudStatus() {
+  const status = useCloudTelemetry(loadCloudStatus);
+  const row = status?.data?.[0];
+  const [, updateAge] = useState(0);
+  useFocusEffect(useCallback(() => {
+    if (!row || !isCloudStatusFresh(row)) return;
+    const hardware = row.details?.hardware;
+    const ages = [CLOUD_STATUS_MAX_AGE];
+    for (const age of [hardware?.sample_age_ms, hardware?.power?.sample_age_ms]) {
+      if (age != null) ages.push(TEMPERATURE_FRESHNESS_MS - age);
+    }
+    const elapsed = Date.now() - Date.parse(row.occurred_at);
+    const timers = [...new Set(ages)].filter((age) => age >= elapsed)
+      .map((age) => setTimeout(() => updateAge((value) => value + 1), age - elapsed + 1));
+    return () => timers.forEach(clearTimeout);
+  }, [row]));
+  return status;
+}
+
+export function cloudHealth(row?: CloudStatusRow, failed = false) {
+  const stale = !isCloudStatusFresh(row, failed);
+  const hardware = row?.details?.hardware;
+  const power = hardware?.power;
+  const elapsed = row ? Math.max(0, Date.now() - Date.parse(row.occurred_at)) : 0;
+  const temperaturesAreStale = stale || hardware?.board_link !== "online" || hardware.sample_age_ms === null ||
+    hardware.sample_age_ms + elapsed > TEMPERATURE_FRESHNESS_MS;
+  const powerIsFresh = !stale && power?.state === "fresh" && power.sample_age_ms !== null &&
+    power.sample_age_ms + elapsed <= TEMPERATURE_FRESHNESS_MS;
+  return { stale, temperaturesAreStale, powerIsFresh };
+}
 
 export function useFeederDiagnostics() {
   const { status, statusTiming, statusError, refreshStatus } = usePawPlate();
