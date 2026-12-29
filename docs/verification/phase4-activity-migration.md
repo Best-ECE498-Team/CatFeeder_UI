@@ -2,6 +2,8 @@
 
 ## Local reconciliation
 
+[Phase 5 follow-up](phase5-configuration.md#migrations-and-push) confirmed the three development versions on December 29. An authenticated IPv4 pooler was unavailable. The CLI no-op plan remains unverified.
+
 On December 28, 2026, the working tree was aligned to the existing Supabase migration history. The project received no new migration. The approved [rollback-only role test](../../supabase/tests/phase4_owner_isolation.sql) is the only hosted write in this follow-up. It left no fixture rows.
 
 | Active local file | Comparison to hosted history |

@@ -1,8 +1,28 @@
 # PawPlate handoff
 
+## Phase 5 open for teammate review
+
+**December 29, 2026.** Review branch `20261228-Phase5-Verification` against `main`. Start with the [5.5 handoff and owner register](docs/verification/phase5-handoff.md) and [pre-PR results](docs/verification/phase5-handoff.md#pre-pr-verification-on-december-29). No merge, deployment or Phase 6 authorization. The blocking safety decisions are the STM32 contract, durable feed reconciliation and sustained Pi cooling.
+
+**Last known Pi state.** The December 29 restore supersedes the December 28 shutdown. Offline units on 8000 and 8014 were left active with physical devices and outbound connections blocked. No boot service was added. Require fresh approval before reconnecting. Preserve runtime data, private ledgers, backups and `supabase/.temp/`. Keep push SQL pending and paid access off.
+
+The [5.0 audit](docs/verification/phase5-uart.md) compares the merged PR #12 baseline `3ba216b` with firmware `58b3ac8`. The Pi task only sleeps. The design specifies binary framing and the gateway uses ASCII. Keep all actuator and commissioning gates closed.
+
+[5.1](docs/verification/phase5-regression.md) passed 66 UI, TypeScript, Android and iOS exports, 51 Windows, 43 Linux, one Linux restart, four local SQL and one authorized hosted rollback check. The owner accepted the two-login gap for isolated work only. The Linux results predate the gateway changes. A new Linux run needs a runner.
+
+[5.2](docs/verification/phase5-faults.md) automated fault matrix passed on the same baseline. The focused 12-test repeat, four UART assertions and zero-budget control passed. iPhone Expo Go passed local simulator scans, jam recovery, a fresh feed, History and schedule changes. Final schedules and runs were zero. Temporary servers and WSL distribution removed.
+
+[5.3 performance](docs/verification/phase5-performance.md) passed the desktop and six stationary camera checks. With passive cooling at room temperature, the Pi reached 78.393 °C after 185.13 s overall. The guard stopped continuous replay after 156.152 s of the planned 300 s. No sustainable rate established. Temporary files removed.
+
+The [5.4 gateway candidate](docs/verification/phase5-configuration.md) passed 54 backend tests and two local TLS cycles with mocked ownership. Three development versions matched. Persistent hosting, real ownership and the IPv4 dry run remain open.
+
+[Additional iPhone checks](docs/verification/phase5-iphone.md) passed on isolated fixtures. All eight remaining design states were seen in light and dark, bringing cumulative coverage to 15. Lost response, schedule changes, simulated AI results, stale feeder isolation and sign-out passed. No real Auth or native push acceptance. VoiceOver is an accepted optional deferral. The 5.5 handoff awaits teammate reproduction. For 5.6 use the [walkthrough checklist](docs/verification/phase5-handoff.md#reproduce-the-review) and record actual results and explicit deferrals. Android, TalkBack and live account isolation remain open.
+
+**Historical shutdown.** The Pi accepted power-off on December 28 at 23:32:25 EST after both offline servers stopped and filesystems synced. It was powered on again on December 29.
+
 ## December 28 · Milestone 4.13 owner acceptance
 
-**Milestone 4.13 and Phase 4 closed on December 28, 2026 with accepted deferrals.** The owner accepted the [remaining deferrals](docs/verification/phase4-app-completion.md#accepted-deferrals). [Final results by suite](docs/verification/phase4-app-completion.md#final-results-by-suite) supersede earlier counts and partial checklists. Phase 5 has not started.
+**Milestone 4.13 and Phase 4 closed on December 28, 2026 with accepted deferrals.** The owner accepted the [remaining deferrals](docs/verification/phase4-app-completion.md#accepted-deferrals). [Final results by suite](docs/verification/phase4-app-completion.md#final-results-by-suite) supersede earlier counts and partial checklists. Phase 5 had not started at that checkpoint.
 
 **[Pre-PR review and retest](docs/verification/phase4-app-completion.md#pre-pr-review-and-retest)** fixed capture-time policy binding, conflicting token prices and remote schedule edits. All 66 UI tests, 51 Windows backend tests and four isolated SQL scripts passed with no failures or skips. TypeScript and both native exports passed. The counts below describe the earlier acceptance run.
 

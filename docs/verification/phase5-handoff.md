@@ -1,0 +1,49 @@
+# Phase 5 review and team handoff
+
+December 29, 2026 · T22 / AC-18 · **Phase 5 open. No approval for physical integration or deployment.**
+
+Review the head of `20261228-Phase5-Verification` against main `3ba216bacb74ed938d83590cace5fb693e8aa24c`. Record `git rev-parse HEAD` with each review. The app, simulator protocol, database scripts and CI workflow are unchanged. The four backend file hashes in [5.4](phase5-configuration.md) identify the tested code independently of documentation revisions. Only the private gateway opts into the existing-ledger requirement. [ADR 0018](../adr/0018-private-gateway.md) is a proposal.
+
+## Evidence and decisions needed
+
+Owners below are responsible roles for the team to assign. A passing software check does not close a hardware or authorization dependency.
+
+| Check | Disposition and evidence | Owner and next decision |
+|---|---|---|
+| 5.0 · AC-13 | [Audit passed](phase5-uart.md). Physical compatibility blocked. Firmware `58b3ac8` only sleeps in the Pi task. The design specifies binary frames and the gateway sends ASCII. | Firmware, electronics and Pi leads must agree framing, opcodes, interlocks, fault recovery, durable IDs and outcome lookup across reboot. Review paired vectors before any bench proposal. |
+| 5.1 · AC-14 | [Isolated regression passed](phase5-regression.md). Two live sessions skipped. Owner accepted that gap only for isolated work. | Account administrator and QA need dedicated test logins, two feeders for one owner, another owner's feeder and an unassigned state. Authorize fixture changes and verify denial, switching, restore, sign-out and cleanup. |
+| 5.2 · AC-15 | [Fault matrix and local iPhone simulator passed](phase5-faults.md). Power interruption covered on Linux. Manual request IDs do not persist across service restart. | Backend and firmware owners must reconcile ambiguous outcomes without resending a feed. Physical duplicate prevention remains blocked. |
+| 5.3 · AC-16 | [Sustained test failed](phase5-performance.md#pi-result-on-december-29). Six captures passed, then continuous replay ended at 78.393 °C after 156.152 s of measured replay. Both offline services responded throughout. | Pi and thermal leads must propose improved cooling or a bounded duty cycle and obtain fresh approval to retest with the same stops. Do not assume a safe continuous rate. |
+| 5.4 · AC-17 | [Local HTTPS and restart passed](phase5-configuration.md). Persistent gateway and real account verification blocked. | Team must approve the architecture and designate an operator, private host, routing, trusted DNS/certificate renewal, storage and recovery process. Verify authorization and reassignment using real fixtures, including host restart and rollback. |
+| 5.4 · migrations | [Three development versions matched](phase5-configuration.md#migrations-and-push). CLI no-op verification blocked. | Database owner must provide authenticated IPv4 pooler access through a secure channel. Confirm the target and an empty dry-run plan with only the three active files. Keep push SQL under `supabase/pending/`. |
+| 5.5 · AC-18 | Handoff prepared. Independent local reviews completed. Teammate reproduction pending. | A teammate should record the reviewed SHA, commands, results and gaps. Repository admins should review [CI coverage and suggested protections](phase5-regression.md#ci-review). No settings changed. |
+| 5.6 · AC-19 | [iPhone fixture walkthrough passed](phase5-iphone.md). All 15 reference states seen in both themes across two sessions. Teammate demo and final acceptance blocked. | A teammate must follow the checklist below and report gaps. The owner deferred sign-off pending review. Only the team can accept remaining noncritical deferrals. |
+| Native coverage | Android and TalkBack blocked without a device. VoiceOver skipped as an owner-accepted optional deferral. Push delivery blocked. | Mobile QA needs an Android device. Mobile and database leads need a configured development build, project and platform credentials, consent and separate approval for push migration, worker and isolated test event. Verify receipt and revocation. |
+| Research and commissioning | [Private release integrity verified](../../backend/AI_INTEGRATION.md#provenance-and-license). Product rights, installed-camera accuracy and Stage C blocked. | Model and safety owners must verify derivative and reference rights. Keep calibration, independent labeled holdout, hardware safety, eligible captures and supervised feeding behind separate Phase 6 approval. No image upload or paid authorization is active. |
+
+## Reproduce the review
+
+1. From the clean checkout of the reviewed PR head, run `git archive --format=zip -o review.zip HEAD UI backend supabase` and extract to an empty directory. Use this archive in place of the historical 3ba216b archive in [5.1 setup and suite commands](phase5-regression.md#reproduction-and-results). Verify the four backend hashes above against the checkout before testing. Use a fresh home without dotenv, device ports, real provider keys or hosted service credentials. Use only disposable local SQL. Never run the interactive camera script or point a demo at the default Pi address.
+2. For authorized research, use [PawPlate_AI handoff](https://github.com/Best-ECE498-Team/PawPlate_AI/blob/252517101bf2be2d630c8934b89347b8bc547b48/AI_INTEGRATION_HANDOFF.md) and [benchmark §9.2](https://github.com/Best-ECE498-Team/PawPlate_AI/blob/252517101bf2be2d630c8934b89347b8bc547b48/docs/AI_BENCHMARK_REPORT.md#92-raspberry-pi-deployment-benchmark). Follow [the local release verifier](../../backend/AI_INTEGRATION.md#verify-without-hardware) for MobileCLIP-S0 FP32 and the Tip cache. The archive SHA-256 is `3ea90455d9b59aa5a81003113a0166aca1bc1bf87160c659f6133dcdbc3c2c7e`. Add `test_private_gateway` to the second unittest command. Report missing private inputs as skipped.
+3. On Linux with the [5.1 dependencies](phase5-regression.md), a fresh home and no cloud or hardware settings, run `python -B serve_simulator.py --host 127.0.0.1 --port 18512 --timezone UTC --fault actuator` from backend. Use the [isolated simulator walkthrough](phase5-faults.md#native-simulator) for an approved phone. Confirm the simulator flags before connecting. Check Home, Bowls, scan, cancel, jam, diagnostics and explicit recovery. Confirm zero automatic feed attempts before one new manual action. Check History, edit and delete a disabled schedule. On an ambiguous reply check status only. Stop the simulator and relay after the test.
+4. In a separate clean UI session use `npm run qa -- --port 8413` for synthetic Kitchen and stale Office. Check shadow provenance at the fixture address, consent, deterministic counts, a read-only assistant question, permission revocation and clearing stale data on switch. The stock fixture has no real login or remote mutations. See [the additional iPhone fixture limitations](phase5-iphone.md#test-setup). Stop Expo after use. Real sign-in, feeder scoping, offline recovery and supervised team review need approved development fixtures. Do not use the stock QA flow as their acceptance evidence.
+
+## Recovery and rollback
+
+The last authorized [Pi restore and verification](phase5-performance.md#reproduction-boundary) left the two transient offline services active. Check actual state only with fresh approval. After reboot use [the pinned snapshot and database checks](../../HANDOFF.md#repeat-the-offline-restore-after-a-future-reboot) before starting missing units. Stop on unknown listeners, pending work or mismatched hashes. Preserve runtime state and backups. Never replay an uncertain feed.
+
+The candidate has no deployment or database rollback to perform. Stop a disposable preview and discard its fixtures. If a future approved private host fails, block ingress and follow [the gateway rollback procedure](phase5-configuration.md#proposed-operator-configuration). Preserve the latest authoritative ledger and reconcile holds and revocations before restarting. Do not restore older balances, activate fallback, apply pending SQL or change migration history as part of recovery.
+
+## Pre-PR verification on December 29
+
+The rerun used the four pinned backend files and the unchanged UI and SQL sources. Use the linked suite commands above. Do not add these totals to previous runs.
+
+| Scope | Result |
+|---|---|
+| Windows UI | Passed 66 of 66 with zero skips, TypeScript and both offline Hermes exports. Android 8.6 MB, iOS 8.7 MB. No lint script. |
+| Backend | Passed 54 of 54 in 9.598 s with zero skips. Release verifier and 35 installed package checks passed. Starlette emitted its HTTPX test client deprecation warning. |
+| Local HTTPS | Passed two loopback TLS cycles with synthetic ownership. Both listeners stopped and temporary certificate removed. |
+| Focused checks | Passed eight parser assertions, the zero-budget denial with zero posts and a single mocked positive control, and four disposable SQL scripts on PGlite 0.6.4. |
+| Independent verification | Two readers verified the starting 17 file hashes and checked coverage. One repeated 34 overlapping backend cases and verified that enabling every fixture grant left dispatch disabled. Removing the database caused a settings write to return 503 without recreating it. Review clarified the latest Pi state and corrected the archive command to include the gateway changes. |
+| Linux repeat | Blocked on this host because no WSL distribution remains. The [43 PTY cases and one restart pass](phase5-regression.md) belong to the merged baseline before the gateway changes. Repeat on a clean Linux runner at the reviewed head. |
+| External repeats | Skipped for this review. The earlier rollback-only hosted test, migration metadata, iPhone, desktop profiling and Pi results retain their original scope. No fresh device, hosted, paid or commissioning action. |
