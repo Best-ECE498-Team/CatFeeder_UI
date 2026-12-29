@@ -8,8 +8,14 @@ from fastapi import HTTPException
 
 
 @contextmanager
-def ledger(directory):
-    with closing(sqlite3.connect(directory / "ai-spend.sqlite3", timeout=.5)) as db:
+def ledger(directory, *, existing=False):
+    path = directory / "ai-spend.sqlite3"
+    if existing:
+        # A lost mount must not reset revocations or accounting.
+        with closing(sqlite3.connect(path.as_uri() + "?mode=rw", uri=True, timeout=.5)) as db:
+            yield db
+        return
+    with closing(sqlite3.connect(path, timeout=.5)) as db:
         with db:
             db.execute("BEGIN IMMEDIATE")
             db.execute("""CREATE TABLE IF NOT EXISTS spend (

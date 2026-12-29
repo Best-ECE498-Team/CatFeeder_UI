@@ -76,7 +76,7 @@ def access(request, response, feeder, change=None):
     owner = anyio.from_thread.run(current_owner, token, feeder)
     state = request.app.state
     try:
-        with ledger(state.results_dir) as db:
+        with ledger(state.results_dir, existing=getattr(state, "require_ledger", False)) as db:
             if change:
                 save(db, owner, feeder, change.revision, change.enabled, change.permissions.model_dump())
             db.execute("BEGIN")

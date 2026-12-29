@@ -21,3 +21,4 @@ Give each decision its own numbered Markdown file, such as `0001-record-a-decisi
 - [0015 Local-first bowl classification](0015-local-first-classification.md), isolated research integration only.
 - [0016 Owner-requested bowl analysis](0016-bowl-analysis.md), desktop implementation for 4.9.
 - [0017 Feeder insights, questions and cloud permissions](0017-feeder-insights-and-permissions.md), desktop implementation for 4.10–4.12.
+- [0018 Private HTTPS account gateway](0018-private-gateway.md), proposed for team review.

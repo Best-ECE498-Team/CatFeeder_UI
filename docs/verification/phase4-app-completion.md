@@ -313,6 +313,8 @@ To test self-registration, tap **Create an account** on the sign-in screen and u
 
 ## Figma reference inventory
 
+[December 29 iPhone follow-up](phase5-iphone.md#phone-observations) covered the remaining eight reference states in both themes using isolated fixtures. The original web and native results below retain their original scope.
+
 The final review retrieved and compared screenshots of all 15 listed frames with the isolated web app. The table records the strongest available design evidence for each frame. The School account returned metadata for all 15 frames. Six returned full design context and screenshots in the original review. The 4.13 review obtained Bowls, History and Settings context and screenshots. The [iPhone visual walkthrough](#iphone-visual-walkthrough) covers eight signed-in screens and states in both themes.
 
 | Screen | Evidence retrieved |
