@@ -1,3 +1,15 @@
+set local lock_timeout = '2s';
+do $guard$
+begin
+    if to_regnamespace('pawplate_private') is not null or current_user <> 'postgres'
+       or not exists (select 1 from pg_class c where c.oid='public.feeder_events'::regclass and c.relowner=current_user::regrole and not c.relforcerowsecurity)
+       or not has_table_privilege('service_role','public.feeder_events','INSERT')
+       or has_table_privilege('authenticated','public.feeder_events','INSERT')
+       or has_table_privilege('anon','public.feeder_events','INSERT')
+    then raise exception 'Activity migration prerequisites changed';
+    end if;
+end
+$guard$;
 -- Keep activity writes server-side. Existing feeder-event read policies still apply.
 create schema if not exists pawplate_private;
 revoke all on schema pawplate_private from public, anon, authenticated;

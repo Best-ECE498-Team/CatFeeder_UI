@@ -8,6 +8,10 @@ import { FeederIcon, foodLabel, formatTime, ScreenHeading, useFeederTheme } from
 import { FeederCard } from "./feederPrimitives";
 
 import { FeederSelector } from "./FeederSelector";
+import { useCloudWorkspace } from "../state/CloudWorkspace";
+import { FeedingInsights } from "./FeedingInsights";
+import { FeederAssistant } from "./FeederAssistant";
+import { aiOrigin } from "../services/aiGateway";
 
 const categories = ["All", "Feeding", "Scans", "Alerts", "Schedules"] as const;
 const periods = [1, 7, 30] as const;
@@ -16,6 +20,7 @@ type Activity = { id: string; type: Exclude<Category, "All">; at: string; title:
 const readable = (value: string) => value.replaceAll("_", " ");
 
 export function CloudHistory() {
+  const { session, selected } = useCloudWorkspace();
   const { design } = useFeederTheme();
   const events = useCloudTelemetry(loadCloudHistory);
   const cloudStatus = useCloudStatus();
@@ -64,10 +69,22 @@ export function CloudHistory() {
   }
   const failed = events?.failed || feeds?.failed;
   const loading = !failed && (!events?.data || !feeds?.data);
-  return <ScrollView style={design.page} contentContainerStyle={design.cloudPage} contentInsetAdjustmentBehavior="automatic">
+  return <ScrollView style={design.page} contentContainerStyle={design.cloudPage} contentInsetAdjustmentBehavior="automatic"
+    automaticallyAdjustKeyboardInsets keyboardShouldPersistTaps="handled">
     <ScreenHeading title="History" />
     <FeederSelector status={cloudStatus} />
     {filters}
+    {session?.access_token && selected ? <FeederCard accessibilityLabel="History tools" style={[design.group, styles.tools]}>
+      {aiOrigin() ? <>
+        <FeedingInsights key={`${session.user.id}:${selected.id}:${days}`}
+          feederId={selected.id} token={session.access_token} days={days} />
+        <FeederAssistant key={`assistant:${session.user.id}:${selected.id}:${days}`}
+          feederId={selected.id} token={session.access_token} days={days} />
+      </> : <View style={design.toolRow}>
+        <FeederIcon name="paw" />
+        <Text style={[design.detail, design.flexible]}>Insights and assistant unavailable for this connection.</Text>
+      </View>}
+    </FeederCard> : null}
     {failed ? <Text accessibilityRole="alert" style={design.error}>Some cloud activity is unavailable. Showing any saved activity.</Text> : null}
     {loading ? <Text style={design.muted}>Loading activity...</Text> : null}
     {!visible.length && !failed && !loading ? <Text style={design.muted}>No matching activity.</Text> : null}
@@ -137,7 +154,7 @@ export function HistoryRow({ type, warning, at, title, detail, last }: {
       <FeederIcon name={type === "Feeding" ? "history-feed" : type === "Scans" ? "history-scan" :
         type === "Schedules" ? "schedule" : "wifi"} />
       <Text style={[design.caption, warning && design.error, styles.clock]}>{formatTime(at)}</Text>
-      <View style={styles.grow}>
+      <View style={styles.event}>
         <Text style={[design.label, warning && design.error]}>{title}</Text>
         {Array.isArray(detail) ? detail.map((line, i) => <Text key={i} style={design.caption}>{line}</Text>) :
           detail ? <Text style={design.caption}>{detail}</Text> : null}
@@ -147,13 +164,15 @@ export function HistoryRow({ type, warning, at, title, detail, last }: {
 }
 
 const styles = StyleSheet.create({
+  tools: { paddingHorizontal: 12, gap: 0 },
   page: { gap: 12 },
   period: { paddingHorizontal: 12, minHeight: 44, justifyContent: "center" },
   filters: { flexDirection: "row", flexWrap: "wrap", gap: 4, paddingHorizontal: 4 },
   tab: { flexGrow: 1, flexBasis: 64, minHeight: 42, justifyContent: "center" },
   option: { minHeight: 34, justifyContent: "center", alignItems: "center", borderRadius: 12 },
   item: { paddingHorizontal: 12 },
-  content: { minHeight: 60, paddingVertical: 8, gap: 8 },
-  clock: { width: 60, fontSize: 11 },
+  content: { minHeight: 60, paddingVertical: 8, gap: 8, flexWrap: "wrap" },
+  clock: { minWidth: 60, fontSize: 11 },
+  event: { flexBasis: "60%", flexGrow: 1, gap: 4 },
   grow: { flex: 1, gap: 4 },
 });

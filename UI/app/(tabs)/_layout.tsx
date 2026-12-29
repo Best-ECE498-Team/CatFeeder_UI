@@ -1,6 +1,6 @@
 import { Tabs, useGlobalSearchParams, useIsFocused, usePathname } from "expo-router";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import { FeederIcon, type FeederTheme, useFeederStyles } from "../../components/feederDesign";
 
@@ -8,11 +8,11 @@ import { CloudEntry } from "../../components/CloudEntry";
 import { useCloudWorkspace } from "../../state/CloudWorkspace";
 
 const tabs = [
-  ["index", "Home", "home"],
-  ["bowls", "Bowls", "bowls"],
-  ["schedule", "Schedule", "schedule"],
-  ["history", "History", "history"],
-  ["settings", "Settings", "settings"],
+  ["index", "Home", "home", 6],
+  ["bowls", "Bowls", "bowls", 6],
+  ["schedule", "Schedule", "schedule", 9],
+  ["history", "History", "history", 7],
+  ["settings", "Settings", "settings", 8],
 ] as const;
 
 function AccessibleScene({ children }: { children: ReactNode }) {
@@ -29,6 +29,7 @@ export default function TabsLayout() {
   const { colors, styles } = useFeederStyles(makeStyles);
   const pathname = usePathname();
   const { bottom } = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
   const { from } = useGlobalSearchParams<{ from?: string }>();
   const cloud = useCloudWorkspace();
   if (cloud.configured && !cloud.local && !cloud.selected) return <CloudEntry />;
@@ -42,11 +43,12 @@ export default function TabsLayout() {
         tabBarStyle: [styles.tabBar, { height: 62 + bottom, paddingBottom: 4 + bottom }],
         tabBarLabelStyle: styles.label, tabBarLabelPosition: "below-icon",
       }} backBehavior="history">
-        {tabs.map(([name, title, icon]) => {
+        {tabs.map(([name, title, icon, compactWidth]) => {
           const selected = pathname === "/notifications" ? name === "settings" : diagnostics && name === (from === "settings" ? "settings" : "index");
           return (
             <Tabs.Screen key={name} name={name} options={{
               title, tabBarAccessibilityLabel: title,
+              tabBarItemStyle: width / fontScale < 360 ? { flex: compactWidth } : undefined,
               tabBarLabelStyle: [styles.label, selected && { color: colors.teal }],
               tabBarIcon: ({ focused }) => (
                 <View style={[styles.icon, (focused || selected) && styles.activeIcon]}>

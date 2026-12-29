@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Image } from "expo-image";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle, Path } from "react-native-svg";
 import { PanelUITheme } from "panelui-native/theme";
 import { Badge } from "panelui-native/components/badge";
@@ -60,24 +60,31 @@ const icons = {
 
 export type FeederIconName = keyof typeof icons;
 
+// react-native-svg forwards native accessibility props to the DOM on web.
+export const decorativeSvg = Platform.OS === "web" ? { "aria-hidden": true } : { accessible: false };
+
 export function FeederIcon({ name, size = 20 }: { name: FeederIconName; size?: number }) {
   const { colors, dark } = useFeederTheme();
   return <Image source={icons[name]} style={{ width: size, height: size }} tintColor={dark ? colors.teal : undefined}
     accessible={false} contentFit="contain" />;
 }
 
-export function PawPlateCat() {
+export function PawPlateCat({ compact = false }: { compact?: boolean } = {}) {
   return (
-    <View pointerEvents="none" style={cat.canvas}>
-      <Image source={icons["cat-head"]} style={cat.head} accessible={false} />
-      <Image source={icons["cat-bowl"]} style={cat.bowl} accessible={false} />
-      <Image source={icons["cat-left-paw"]} style={cat.leftPaw} accessible={false} />
-      <Image source={icons["cat-right-paw"]} style={cat.rightPaw} accessible={false} />
+    <View pointerEvents="none" style={compact && cat.compact}>
+      <View style={[cat.canvas, compact && cat.small]}>
+        <Image source={icons["cat-head"]} style={cat.head} accessible={false} />
+        <Image source={icons["cat-bowl"]} style={cat.bowl} accessible={false} />
+        <Image source={icons["cat-left-paw"]} style={cat.leftPaw} accessible={false} />
+        <Image source={icons["cat-right-paw"]} style={cat.rightPaw} accessible={false} />
+      </View>
     </View>
   );
 }
 
 const cat = StyleSheet.create({
+  compact: { width: 68, height: 70, alignItems: "center", justifyContent: "center" },
+  small: { transform: [{ scale: 0.66 }] },
   canvas: { width: 103, height: 105, justifyContent: "center" },
   head: { position: "absolute", top: 0, left: 1, width: 100, height: 76.6665 },
   bowl: { position: "absolute", top: 58.2, left: 0, width: 101, height: 44 },
@@ -102,7 +109,7 @@ export function ScreenHeading({ title, simulator, leading, large }: { large?: bo
           PanelUITheme.setTheme(dark ? "grass" : "grass-dark");
           void AsyncStorage.setItem(themeKey, theme).catch(() => {});
         }} style={({ pressed }) => [design.themeSwitch, pressed && design.themeSwitchPressed]}>
-        <Svg width={22} height={22} viewBox="0 0 24 24" accessible={false} fill="none"
+        <Svg width={22} height={22} viewBox="0 0 24 24" {...decorativeSvg} fill="none"
           stroke={colors.teal} strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round">
           {dark ? <Path d="M20.9 13.35A9 9 0 0 1 10.65 3.1 9 9 0 1 0 20.9 13.35Z" /> : <>
             <Circle cx={12} cy={12} r={4} />
@@ -145,6 +152,12 @@ function makeDesign(colors: typeof darkColors) {
   sectionTitle: { fontSize: 20, color: colors.ink, fontWeight: "700", letterSpacing: -0.4 },
   groupTitle: { fontSize: 18, lineHeight: 23, color: colors.ink, fontFamily: "Inter_700Bold", letterSpacing: -0.25 },
   row: { flexDirection: "row", alignItems: "center", gap: 10 },
+  toolRow: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 44, paddingVertical: 8 },
+  inset: { padding: 12, gap: 12 },
+  callout: { padding: 12, gap: 4, borderRadius: 13, borderCurve: "continuous", backgroundColor: colors.mint },
+  split: { flexDirection: "row", flexWrap: "wrap", gap: 8, alignItems: "center", justifyContent: "space-between" },
+  flexible: { flexGrow: 1, flexShrink: 1, flexBasis: 120 },
+  numeric: { fontVariant: ["tabular-nums"] },
   card: { backgroundColor: colors.panel, borderWidth: StyleSheet.hairlineWidth, borderColor: colors.border, borderRadius: 18, borderCurve: "continuous" },
   group: { overflow: "hidden", backgroundColor: colors.panel, borderRadius: 18, borderWidth: 0, borderCurve: "continuous" },
   divider: { borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: colors.border },

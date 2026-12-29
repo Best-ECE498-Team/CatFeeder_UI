@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { AppState } from "react-native";
 import type { Session } from "@supabase/supabase-js";
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
 import { cloudClient } from "../services/cloudSession";
@@ -38,13 +39,17 @@ export function CloudWorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!cloudClient) return;
-    const { data: { subscription } } = cloudClient.auth.onAuthStateChange((_event, next) => {
+    const { data: { subscription } } = cloudClient.auth.onAuthStateChange((event, next) => {
       const id = next?.user.id;
+      if (event === "TOKEN_REFRESHED") setRevision(value => value + 1);
       setSession(next);
       setList((current) => current?.userId === id ? current : undefined);
       setSelection((current) => current?.userId === id ? current : undefined);
     });
-    return () => subscription.unsubscribe();
+    const foreground = AppState.addEventListener("change", state => {
+      if (state === "active") setRevision(value => value + 1);
+    });
+    return () => { foreground.remove(); subscription.unsubscribe(); };
   }, []);
 
   useEffect(() => {
@@ -60,7 +65,10 @@ export function CloudWorkspaceProvider({ children }: { children: ReactNode }) {
           .order("occurred_at", { referencedTable: "feeder_events", ascending: false })
           .limit(1, { referencedTable: "feeder_events" }).abortSignal(request.signal);
         if (error) throw error;
-        if (mounted) setList({ userId, feeders: data, failed: false });
+        if (!mounted) return;
+        setList({ userId, feeders: data, failed: false });
+        setSelection(current => current?.userId === userId && current.id && !data.some(feeder => feeder.id === current.id)
+          ? { userId } : current);
       } catch {
         if (mounted) setList((current) => ({ userId, feeders: current?.userId === userId ? current.feeders : undefined, failed: true }));
       } finally {

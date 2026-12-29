@@ -45,7 +45,7 @@ class DetectionProvider:
         verify_bundle(bundle, metadata_only=True)
         self.local = LocalClassifier(bundle)
 
-    def analyze(self, path, detection_id, deadline):
+    def analyze(self, path, detection_id, deadline, fallback_policy):
         started = monotonic()
         try:
             crop = checked_crop(path)
@@ -55,21 +55,22 @@ class DetectionProvider:
         except LocalModelError as error:
             raise HTTPException(503, "Local classification unavailable.") from error
 
-        label, confidence, model = "unclear", "low", MODEL_ID
+        label, confidence, model, source = "unclear", "low", MODEL_ID, "local"
         if self.mode == "shadow":
+            source = "shadow"
             LOG.info("shadow id=%s reason=%s margin=%s", detection_id, decision.reason, decision.margin)
         elif crop is not None and decision.reason == "accepted":
             label, confidence = CLASSES[decision.label], decision.confidence
         elif crop is not None and decision.fallback_eligible and self.mode == "hybrid":
             from ai_fallback import fallback, SNAPSHOT
-            answer = fallback(crop, detection_id, deadline, self.results_dir)
+            answer = fallback(crop, detection_id, deadline, self.results_dir, fallback_policy)
             if answer:
                 label, confidence = answer
-                model = SNAPSHOT
+                model, source = SNAPSHOT, "cloud"
 
         # Neither provider controls food presence, identifiers or the feed interlock.
         uncertain = label == "unclear"
-        return {
+        return source, {
             "food_class": label, "confidence": confidence, "uncertain": uncertain,
             "notes": "Contents could not be confirmed." if uncertain else "Bowl contents classified.",
             "display_name": FOOD_CLASS_DISPLAY_NAMES.get(label, "Unclear"),

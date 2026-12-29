@@ -1,4 +1,4 @@
-import { PI_API_BASE_URL } from "../constants/api";
+import { fetchPi } from "../constants/api";
 
 const DEFAULT_TIMEOUT_MS = 15000;
 export const FOOD_DETECTION_TIMEOUT_MS = 90000;
@@ -51,6 +51,12 @@ type HardwareStatus = {
   power?: PowerStatus;
 };
 
+type ClassifierMode = "legacy" | "shadow" | "local_only" | "hybrid";
+
+function isClassifierMode(mode: unknown): mode is ClassifierMode {
+  return mode === "legacy" || mode === "shadow" || mode === "local_only" || mode === "hybrid";
+}
+
 export type PawPlateStatus = {
   device: string;
   connected: boolean;
@@ -63,7 +69,8 @@ export type PawPlateStatus = {
   hardware?: HardwareStatus;
   manual_feeding?: "simulator";
   scheduled_feeding?: "simulator";
-  food_detection?: "simulator";
+  food_detection?: ClassifierMode | "simulator" | "unavailable";
+  requested_food_detection?: ClassifierMode;
   fault_monitor?: FaultMonitor;
 };
 
@@ -158,7 +165,7 @@ export async function deleteSimulatorSchedule(id: number) {
 
 export type FoodDetectionResponse = {
   success: boolean;
-  detectionSource?: "simulator";
+  detectionSource?: "simulator" | "legacy" | "shadow" | "local" | "cloud";
   detectionId?: string;
   bowlId: BowlId;
   capturedAt: string;
@@ -219,7 +226,7 @@ type MaybeWrappedFoodDetectionResponse = BackendFoodDetectionResponse & {
 };
 
 export async function getPawPlateStatus(): Promise<PawPlateStatus> {
-  const { hardware, manual_feeding, scheduled_feeding, food_detection, fault_monitor, ...status } = await requestJson<
+  const { hardware, manual_feeding, scheduled_feeding, food_detection, requested_food_detection, fault_monitor, ...status } = await requestJson<
     Omit<PawPlateStatus, "hardware" | "manual_feeding" | "scheduled_feeding" | "food_detection" | "fault_monitor"> &
       { hardware?: unknown; manual_feeding?: unknown; scheduled_feeding?: unknown; food_detection?: unknown; fault_monitor?: unknown }
   >("/status");
@@ -230,7 +237,8 @@ export async function getPawPlateStatus(): Promise<PawPlateStatus> {
     ...(validatedHardware && { hardware: validatedHardware }),
     ...(manual_feeding === "simulator" && { manual_feeding }),
     ...(scheduled_feeding === "simulator" && { scheduled_feeding }),
-    ...(food_detection === "simulator" && { food_detection }),
+    ...((food_detection === "simulator" || food_detection === "unavailable" || isClassifierMode(food_detection)) && { food_detection }),
+    ...(food_detection === "unavailable" && isClassifierMode(requested_food_detection) && { requested_food_detection }),
     ...(faults && { fault_monitor: faults }),
   };
 }
@@ -437,7 +445,7 @@ async function requestJson<T>(
   const timeout = setTimeout(() => controller.abort(), timeoutMs);
 
   try {
-    const response = await fetch(`${PI_API_BASE_URL}${path}`, {
+    const response = await fetchPi(path, {
       ...init,
       signal: controller.signal,
     });
@@ -550,30 +558,33 @@ function parseFoodDetectionResponse(
     throw new PawPlateApiError("Detection response identifies the wrong bowl.", "invalid-json");
   }
 
-  const foodClass = normalizeFoodClass(analysis.food_class);
+  const source = detection.detection_source;
+  const shadow = source === "shadow";
+  const foodClass = shadow ? "unclear" : normalizeFoodClass(analysis.food_class);
 
   return {
     success: true,
-    ...(detection.detection_source === "simulator" && { detectionSource: "simulator" }),
+    detectionSource: source === "simulator" || source === "legacy" || source === "local" ||
+      source === "cloud" || source === "shadow" ? source : undefined,
     detectionId: detection.detection_id,
     bowlId,
-    capturedAt: detection.captured_at ?? "",
+    capturedAt: typeof detection.captured_at === "string" ? detection.captured_at : "",
     completedAt: detection.completed_at,
     totalRuntimeSeconds: detection.total_runtime_seconds,
     capturedImageFilename: detection.captured_image_filename,
     processedImageFilename: detection.processed_image_filename,
     analysis: {
       foodClass,
-      confidence: typeof analysis.confidence === "string" ? analysis.confidence : "unknown",
+      confidence: typeof analysis.confidence === "string" && (!shadow || analysis.confidence === "low") ? analysis.confidence : "unknown",
       uncertain:
         Boolean(analysis.uncertain) ||
         foodClass === "unclear" ||
         foodClass === "unsupported",
-      notes: analysis.notes ?? "",
-      displayName: analysis.display_name || getFoodClassDisplayName(foodClass),
-      foodPresent: Boolean(analysis.food_present),
+      notes: shadow ? "" : analysis.notes ?? "",
+      displayName: shadow ? "Unclear" : analysis.display_name || getFoodClassDisplayName(foodClass),
+      foodPresent: !shadow && Boolean(analysis.food_present),
       runtimeSeconds: analysis.runtime_seconds,
-      modelUsed: analysis.model_used,
+      modelUsed: typeof analysis.model_used === "string" ? analysis.model_used.trim() : undefined,
       imageFilename: analysis.image_filename,
     },
   };
@@ -646,7 +657,7 @@ export function getFoodClassDisplayName(foodClass: FoodClass | string) {
 }
 
 export function getConfidenceDisplayName(confidence: string) {
-  switch (confidence.toLowerCase()) {
+  switch (typeof confidence === "string" && confidence.toLowerCase()) {
     case "low":
       return "Low Confidence";
     case "medium":

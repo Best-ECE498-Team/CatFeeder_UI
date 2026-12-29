@@ -12,12 +12,18 @@ insert into public.feeder_notification_devices
     (user_id, feeder_id, installation_id, expo_token, feeding_completed, temperature_faults)
 values ('44000000-0000-4000-8000-000000000001', '44000000-0000-4000-8000-000000000003',
     '44000000-0000-4000-8000-000000000006', 'ExpoPushToken[test_fixture_token]', true, true);
-insert into public.feeding_schedules (id, feeder_id, bowl_id, local_time, enabled, execute_remotely, remote_owner)
-values ('44000000-0000-4000-8000-000000000007', '44000000-0000-4000-8000-000000000003',
-    '44000000-0000-4000-8000-000000000004', '12:00', false, true, '44000000-0000-4000-8000-000000000001');
-update public.feeding_schedules set enabled=true where id='44000000-0000-4000-8000-000000000007';
-update public.feeding_schedules set enabled=true where id='44000000-0000-4000-8000-000000000007';
-delete from public.feeding_schedules where id='44000000-0000-4000-8000-000000000007';
+do $$
+declare
+    created_id uuid;
+begin
+    insert into public.feeding_schedules (feeder_id, bowl_id, local_time, enabled, execute_remotely, remote_owner)
+    values ('44000000-0000-4000-8000-000000000003', '44000000-0000-4000-8000-000000000004',
+        '12:00', false, true, '44000000-0000-4000-8000-000000000001')
+    returning id into strict created_id;
+    update public.feeding_schedules set enabled=true where id=created_id;
+    update public.feeding_schedules set enabled=true where id=created_id;
+    delete from public.feeding_schedules where id=created_id;
+end $$;
 
 select set_config('request.jwt.claims', '{"sub":"44000000-0000-4000-8000-000000000002","role":"authenticated"}', true);
 do $$ begin

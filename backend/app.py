@@ -33,6 +33,11 @@ if SIM_MANUAL_FEEDING:
     from simulator_commands import SimulatorCommands
 else:
     from analyze_food import analyze_food_image
+    from ai_fallback import ANALYSIS, PURPOSE, authorized_policy
+    from bowl_analysis import remember_capture, router as analysis_router
+    from ai_history import router as history_router
+    from feeder_assistant import router as assistant_router
+    from ai_settings import router as settings_router
     from camera_capture import capture_food_image
     from image_processing import process_food_image
 
@@ -42,6 +47,8 @@ async def lifespan(application: FastAPI):
     if not SIM_MANUAL_FEEDING:
         application.state.ai_mode = os.getenv("PAWPLATE_AI_MODE", "legacy")
         application.state.ai_provider = None
+        application.state.analysis_capture = None
+        application.state.results_dir = RESULTS_DIR
         if application.state.ai_mode != "legacy":
             try:
                 # Keep optional native dependencies out of legacy and simulator startup.
@@ -104,6 +111,11 @@ app = FastAPI(
 if SIM_MANUAL_FEEDING:
     app.include_router(feeding_router)
     app.include_router(schedules_router)
+else:
+    app.include_router(analysis_router)
+    app.include_router(history_router)
+    app.include_router(assistant_router)
+    app.include_router(settings_router)
 
 
 RESULTS_DIR = (
@@ -130,7 +142,7 @@ detection_lock = Lock()
 scanning = Event()
 
 
-class DetectionRequest(BaseModel):
+class DetectionRequest(BaseModel, extra="forbid"):
     bowl_id: int = Field(
         default=1,
         ge=1,
@@ -178,8 +190,12 @@ def get_status() -> dict[str, Any]:
         status["manual_feeding"] = "simulator"
         status["scheduled_feeding"] = "simulator"
         status["food_detection"] = "simulator"
-    elif getattr(app.state, "ai_mode", "legacy") != "legacy":
-        status["food_detection"] = app.state.ai_mode if app.state.ai_provider else "unavailable"
+    else:
+        mode = getattr(app.state, "ai_mode", "legacy")
+        ready = os.getenv("OPENAI_API_KEY", "").strip() if mode == "legacy" else app.state.ai_provider
+        status["food_detection"] = mode if ready else "unavailable"
+        if not ready and mode in ("legacy", "shadow", "local_only", "hybrid"):
+            status["requested_food_detection"] = mode
     if worker is not None:
         status["hardware"] = worker.status()
         if SIM_MANUAL_FEEDING and SIM_FAULTS:
@@ -360,6 +376,12 @@ def classify_bowl(bowl_id):
             "1. Capturing bowl image..."
         )
 
+        # A policy enabled or reassigned during processing cannot claim this image.
+        analysis_policy = fallback_policy = None
+        if not SIM_MANUAL_FEEDING and app.state.ai_mode == "hybrid":
+            analysis_policy = authorized_policy(ANALYSIS)
+            fallback_policy = authorized_policy(PURPOSE)
+
         if SIM_MANUAL_FEEDING:
             captured_image_path = simulated_detection.capture(
                 RESULTS_DIR / "images", detection_id, bowl_id, os.getenv("PAWPLATE_SIM_DETECTION_SCENARIO", "healthy")
@@ -390,11 +412,13 @@ def classify_bowl(bowl_id):
         )
 
         if SIM_MANUAL_FEEDING:
+            source = "simulator"
             analysis = simulated_detection.validate(simulated_detection.classify(processed_image_path))
         elif app.state.ai_mode == "legacy":
+            source = "legacy"
             analysis = analyze_food_image(processed_image_path)
         else:
-            analysis = app.state.ai_provider.analyze(processed_image_path, detection_id, deadline)
+            source, analysis = app.state.ai_provider.analyze(processed_image_path, detection_id, deadline, fallback_policy)
 
         print(
             "Classification completed."
@@ -430,11 +454,10 @@ def classify_bowl(bowl_id):
                 processed_image_path.name
             ),
             "analysis": analysis,
+            "detection_source": source,
         }
         if positioner is not None:
             result["bowl_position_source"] = positioner.source
-        if SIM_MANUAL_FEEDING:
-            result["detection_source"] = "simulator"
 
         formatted_result = json.dumps(
             result,
@@ -458,6 +481,8 @@ def classify_bowl(bowl_id):
             write_detection(RESULTS_DIR / "detections.json", json.dumps([*saved, result]))
         else:
             write_detection(LATEST_RESULT_PATH, formatted_result)
+            if app.state.ai_mode == "hybrid":
+                app.state.analysis_capture = remember_capture(result, processed_image_path, analysis_policy)
 
         print(
             f"Result saved to: {result_path}"

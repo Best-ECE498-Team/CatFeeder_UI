@@ -15,6 +15,7 @@ from unittest.mock import patch
 
 import anyio
 import httpx
+from ai_ledger import ledger, save
 from PIL import Image
 
 with patch.dict(os.environ, PYTHON_DOTENV_DISABLED="1"):
@@ -29,7 +30,13 @@ class CloudTests(unittest.TestCase):
         self.enterContext(patch.dict(os.environ, {"SystemRoot": os.getenv("SystemRoot", ""),
                                                  "PAWPLATE_AI_FEEDER_ID": "unit",
                                                  "PAWPLATE_AI_API_KEY": "test-only"}, clear=True))
-        self.policy = dict(enabled=True, opt_in_for="unit", image_consent_for="unit",
+        os.environ.update(PAWPLATE_SUPABASE_URL="https://fixture.supabase.co",
+                          PAWPLATE_AI_SUPABASE_SECRET_KEY="sb_secret_fixture")
+        self.get = self.enterContext(patch.object(httpx.AsyncClient, "get"))
+        self.get.return_value = httpx.Response(200, json=[dict(id="unit", owner_id="owner")])
+        with ledger(self.root) as db:
+            save(db, "owner", "unit", 0, True, {"routine_fallback": True})
+        self.policy = dict(enabled=True, owner_id="owner", opt_in_for="unit", image_consent_for="unit",
                            healthy_until=int(time()) + 60, prices_until=int(time()) + 60,
                            input_nano=750, output_nano=4500, global_limit_nano=10**10,
                            fallback_limit_nano=10**10, global_rpm=40, fallback_rpm=40)
@@ -49,7 +56,8 @@ class CloudTests(unittest.TestCase):
         os.environ["PAWPLATE_AI_FALLBACK"] = json.dumps({**self.policy, **changes})
 
     def call(self, key="scan", remaining=90):
-        return anyio.run(anyio.to_thread.run_sync, cloud.fallback, self.crop, key, monotonic() + remaining, self.root)
+        return anyio.run(anyio.to_thread.run_sync, cloud.fallback, self.crop, key, monotonic() + remaining,
+                         self.root, cloud.authorized_policy(cloud.PURPOSE))
 
     def test_no_dispatch_without_current_permissions_limits_or_deadline(self):
         for field, value in (("enabled", False), ("enabled", "yes"), ("opt_in_for", "other"),
@@ -63,6 +71,14 @@ class CloudTests(unittest.TestCase):
         self.assertIsNone(self.call(remaining=-1))
         del os.environ["PAWPLATE_AI_API_KEY"]
         self.assertIsNone(self.call())
+        self.post.assert_not_called()
+
+    def test_transfer_or_missing_owner_check_blocks_automatic_upload(self):
+        self.get.return_value = httpx.Response(200, json=[])
+        self.assertIsNone(self.call())
+        self.get.assert_awaited_once()
+        del os.environ["PAWPLATE_AI_SUPABASE_SECRET_KEY"]
+        self.assertIsNone(self.call("another"))
         self.post.assert_not_called()
 
     def test_sanitized_single_call_and_durable_reconciliation(self):

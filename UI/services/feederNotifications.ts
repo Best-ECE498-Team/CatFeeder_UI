@@ -1,7 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
 import { randomUUID } from "expo-crypto";
-import { Platform } from "react-native";
+import { Alert, Platform } from "react-native";
 import { cloudClient } from "./cloudSession";
 
 const installationKey = "pawplate:push-installation";
@@ -61,9 +61,25 @@ export async function saveNotificationPreferences(userId: string, feederId: stri
   if (error) throw error;
 }
 
-export async function removeInstallationNotifications(userId: string) {
+async function unregisterPhone(userId: string, signal: AbortSignal) {
   const id = await AsyncStorage.getItem(installationKey);
-  if (!cloudClient || !id) return;
-  const { error } = await cloudClient.from(table).delete().eq("user_id", userId).eq("installation_id", id);
+  if (!id || !cloudClient || signal.aborted) return;
+  const { error } = await cloudClient.from(table).delete().eq("user_id", userId)
+    .eq("installation_id", id).abortSignal(signal);
   if (error && error.code !== "PGRST205" && error.code !== "42P01") throw error;
+}
+
+export async function signOutOfPawPlate(userId: string) {
+  if (!cloudClient) return;
+  const request = new AbortController();
+  const timeout = setTimeout(() => request.abort(), 5000);
+  // Storage and session lookup can stall before the abortable DELETE starts.
+  const deadline = new Promise<void>(resolve => request.signal.addEventListener("abort", () => resolve(), { once: true }));
+  const cleanupFailed = await Promise.race([deadline, unregisterPhone(userId, request.signal)])
+    .then(() => request.signal.aborted, () => true);
+  clearTimeout(timeout);
+  const { error } = await cloudClient.auth.signOut({ scope: "local" });
+  if (cleanupFailed) Alert.alert("Check notification settings",
+    "PawPlate could not confirm removal of this phone. Notifications may still arrive. You can disable them in phone settings.");
+  if (error) throw error;
 }

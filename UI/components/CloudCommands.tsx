@@ -264,12 +264,12 @@ export function CloudSchedules({ feeder, userId, stale, onChange, bowls }: { fee
       <FeederSheet title={draft?.id ? "Edit schedule" : "New schedule"} open={!!draft} busy={busy} wheelTouch={timeMode === "scrolling"}
         onClose={() => { setDraft(undefined); setMessage(""); }}>
         {draft ? <>
-          <View style={styles.actions}>
+          {draft.id ? <Text style={design.label}>{`Bowl ${position(draft.bowl_id) ?? "unknown"}`}</Text> : <View style={styles.actions}>
             {feeder.bowls.map((bowl) => (
               <Action key={bowl.id} title={`Bowl ${bowl.position}`} selected={draft.bowl_id === bowl.id} disabled={busy}
                 onPress={() => setDraft({ ...draft, bowl_id: bowl.id })} />
             ))}
-          </View>
+          </View>}
           <ScheduleTimeField value={draft.local_time} mode={timeMode} disabled={busy}
             onModeChange={setTimeMode} onInvalid={setMessage}
             onChange={(local_time) => {

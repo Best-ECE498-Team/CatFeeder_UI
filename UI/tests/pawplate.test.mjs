@@ -16,9 +16,10 @@ globalThis.pawPlateTestAlerts = alerts;
 const testRouter = { replace: (target) => routes.push(target), push: (target) => routes.push(target), navigate: (target) => routes.push(target), canGoBack: () => false };
 const nativeComponents = ["ActivityIndicator", "Pressable", "RefreshControl", "ScrollView", "Switch", "Text", "TextInput", "View"];
 const mockModules = {
+  "expo/fetch": "export const fetch = (...args) => globalThis.fetch(...args);",
   react: `export * from '${harness}';`,
   "@react-native-async-storage/async-storage": `export { storage as default } from '${harness}';`,
-  "expo-router": `export { useFocusEffect } from '${harness}'; export const useIsFocused = () => true; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
+  "expo-router": `export { useFocusEffect } from '${harness}'; export const useIsFocused = () => globalThis.pawPlateFocused !== false; export const useLocalSearchParams = () => ({}); export const router = globalThis.pawPlateTestRouter;`,
   "expo-image": `export const Image = "Image";`,
   "react-native-safe-area-context": `export const SafeAreaView = "SafeAreaView";`,
   "panelui-native/theme": `export const PanelUITheme = { setTheme(theme) { globalThis.pawPlateTestColorScheme = theme; globalThis.pawPlateTestThemeOverride = true; } };`,
@@ -42,7 +43,7 @@ const mockModules = {
   "expo-constants": `export default { expoConfig: { version: "1.0.0" } };`,
   "cloud-session": `export let cloudClient = null; export function setClient(client) { cloudClient = client; }`,
   "feeder-primitives": `export const FeederCard = "View"; export const FeederButton = "Pressable"; export const FeederInput = "TextInput";`,
-  "react-native": `export { AppState } from '${harness}'; export const Alert = { alert(...args) { globalThis.pawPlateTestAlerts.push(args); } }; export const Linking = { openSettings: async () => {} }; export const Platform = { OS: "ios" }; export const useColorScheme = () => globalThis.pawPlateTestColorScheme ?? "light"; export const useWindowDimensions = () => ({ width: 390, fontScale: 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
+  "react-native": `export { AppState } from '${harness}'; export const AccessibilityInfo = { announceForAccessibility: message => globalThis.pawPlateAnnouncements?.push(message) }; export const Alert = { alert(...args) { globalThis.pawPlateTestAlerts.push(args); } }; export const Linking = { openSettings: async () => {} }; export const Platform = { OS: "ios" }; export const useColorScheme = () => globalThis.pawPlateTestColorScheme ?? "light"; export const useWindowDimensions = () => ({ width: 390, fontScale: globalThis.pawPlateFontScale ?? 1 }); export const StyleSheet = { create: styles => styles }; ${nativeComponents.map((name) => `export const ${name} = '${name}';`).join("\n")}`,
 };
 globalThis.pawPlateTestRouter = testRouter;
 const lucideImports = new Set();
@@ -52,7 +53,7 @@ registerHooks({
     // Exercise Lucide's real exports while keeping the native SVG renderer out of Node.
     if (specifier === "react-native-svg") return { url: "pawplate-test:react-native-svg", shortCircuit: true };
     if (context.parentURL?.startsWith(appRoot) && /\.tsx?$/.test(context.parentURL)) {
-      if (specifier.endsWith("/services/cloudSession")) return { url: "pawplate-test:cloud-session", shortCircuit: true };
+      if (specifier === "./cloudSession" || specifier.endsWith("/services/cloudSession")) return { url: "pawplate-test:cloud-session", shortCircuit: true };
       if (specifier.endsWith("/feederPrimitives")) return { url: "pawplate-test:feeder-primitives", shortCircuit: true };
       if (specifier.startsWith("lucide-react-native")) lucideImports.add(specifier);
       if (Object.hasOwn(mockModules, specifier)) {
@@ -105,7 +106,7 @@ const { CloudFeed, CloudSchedules } = await import("../components/CloudCommands.
 const { CloudDashboard } = await import("../components/CloudDashboard.tsx");
 const { FeederOverview } = await import("../components/FeederOverview.tsx");
 const { WifiOff, TriangleAlert } = await import("lucide-react-native");
-const { CloudHistory } = await import("../components/CloudHistory.tsx");
+const { CloudHistory, HistoryRow } = await import("../components/CloudHistory.tsx");
 const { CloudAccountCard } = await import("../components/CloudAccountCard.tsx");
 const { CloudEntry } = await import("../components/CloudEntry.tsx");
 const { setClient } = await import("pawplate-test:cloud-session");
@@ -133,6 +134,78 @@ test("Expo refuses a server key or an untrusted Supabase URL before bundling", (
   assert.equal(check("", "").status, 0);
 });
 
+test("foreground and refreshed sessions recheck feeder ownership before retaining a selection", async (t) => {
+  const { CloudWorkspaceProvider } = await import("../state/CloudWorkspace.tsx");
+  let notify, rows = [{ id: "one", name: "Kitchen" }];
+  let failed = false;
+  setClient({
+    auth: { onAuthStateChange(callback) { notify = callback; return { data: { subscription: { unsubscribe() {} } } }; } },
+    from() { return { select() { return this; }, eq() { return this; }, order() { return this; }, limit() { return this; },
+      abortSignal() { return failed ? { error: "offline" } : { data: rows }; } }; },
+  });
+  const screen = mountScreen(() => CloudWorkspaceProvider({ children: null }));
+  t.after(() => { screen.unmount(); setClient(null); storage.reset(); AppState.change("active"); });
+  const next = async () => { screen.update(); await setImmediate(); return screen.update().props.value; };
+  const session = { user: { id: "qa" }, access_token: "first" };
+  notify("SIGNED_IN", session);
+  (await next()).selectFeeder("one");
+  assert.equal((await next()).selected.id, "one");
+  failed = true;
+  AppState.change("background");
+  AppState.change("active");
+  const offline = await next();
+  assert.equal(offline.listFailed, true);
+  assert.equal(offline.selected.id, "one");
+  failed = false;
+  rows = [];
+  notify("TOKEN_REFRESHED", { ...session, access_token: "second" });
+  assert.equal((await next()).selected, undefined);
+  rows = [{ id: "one", name: "Kitchen" }];
+  AppState.change("active");
+  const restored = await next();
+  assert.equal(restored.feeders.length, 1);
+  assert.equal(restored.selected, undefined);
+});
+
+test("a stalled push installation lookup cannot hold sign-out or delete after the deadline", async (t) => {
+  const { signOutOfPawPlate } = await import("../services/feederNotifications.ts");
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const lookup = Promise.withResolvers();
+  t.mock.method(storage, "getItem", () => lookup.promise);
+  const calls = [];
+  setClient({ from() { calls.push("late delete"); }, auth: { async signOut({ scope }) {
+    calls.push(scope);
+    return { error: null };
+  } } });
+  t.after(() => { setClient(null); alerts.length = 0; });
+  const pending = signOutOfPawPlate("owner");
+  t.mock.timers.tick(5000);
+  await setImmediate();
+  assert.deepEqual(calls, ["local"]);
+  lookup.resolve("fixture");
+  await pending;
+  assert.deepEqual(calls, ["local"]);
+});
+
+test("notification cleanup failure cannot block local sign-out from Settings or the chooser", async (t) => {
+  const calls = [];
+  const workspace = { session: { user: { id: "owner" } }, feeders: [] };
+  await storage.setItem("pawplate:push-installation", "fixture");
+  setClient({ from() { throw new Error("offline"); }, auth: { async signOut(options) {
+    calls.push(options.scope);
+    return { error: null };
+  } } });
+  t.after(() => { setClient(null); storage.reset(); alerts.length = 0; });
+  const entry = mountScreen(CloudEntry, undefined, () => workspace);
+  for (const card of [CloudAccountCard(), findNode(entry.read(), n => n.type?.name === "FeederChooser")]) {
+    const screen = mountScreen(() => card.type(card.props), undefined, () => workspace);
+    findNode(screen.read(), n => n.type === "Pressable" && screenText(n).includes("Sign out of PawPlate")).props.onPress();
+    await setImmediate();
+  }
+  assert.deepEqual(calls, ["local", "local"]);
+  assert.equal(alerts.filter(([title]) => title.includes("notification")).length, 2);
+});
+
 test("PawPlate sign-in distinguishes rejected credentials from unconfirmed email", async (t) => {
   let code = "invalid_credentials";
   t.mock.method(globalThis, "fetch", async () => Response.json({ code, message: "Raw auth detail" },
@@ -148,10 +221,17 @@ test("PawPlate sign-in distinguishes rejected credentials from unconfirmed email
     await setImmediate();
   };
   field("Email address").props.onChangeText("fixture@example.test");
+  globalThis.pawPlateAnnouncements = [];
+  t.after(() => { delete globalThis.pawPlateAnnouncements; delete globalThis.pawPlateFocused; });
   await submit();
+  screen.update();
+  assert.match(globalThis.pawPlateAnnouncements.at(-1) ?? "", /active PawPlate account/);
+  globalThis.pawPlateFocused = false;
   assert.match(screenText(screen.read()).join(" "), /Use an active PawPlate account/);
   code = "email_not_confirmed";
   await submit();
+  screen.update();
+  assert.equal(globalThis.pawPlateAnnouncements.length, 1);
   const text = screenText(screen.read()).join(" ");
   assert.match(text, /Confirm your email before signing in/);
   assert.match(text, /Resend confirmation email/);
@@ -520,15 +600,43 @@ test("cloud Home shows feeder status and bowl summaries and clears last reported
   reportedAt = new Date(Date.now() - 60_000);
   await reload();
   assert.match(visible(), /Feeder status is out of date.*Retry.*Feeding status is unconfirmed.*Operation Unconfirmed/);
+  assert.ok(findNode(screen.read(), node => node.type?.name === "PawPlateCat"), "stale status keeps the cat");
+  const schedule = findNode(screen.read(), node => node.props?.accessibilityHint === "View feeding schedule");
+  assert.ok(schedule && !schedule.props.accessibilityLabel, "the button reads its schedule and warning");
+  assert.match(screenText(schedule).join(" "), /Feeding status is unconfirmed/);
   unreachable = true;
   await reload();
   assert.match(visible(), /Cloud connection unavailable.*86% \(stale\)/);
+  assert.ok(findNode(screen.read(), node => node.type?.name === "PawPlateCat"), "lost connection keeps the cat");
   unreachable = false;
   reportedAt = new Date();
   await reload();
   assert.match(visible(), /Board online.*Cooling Cooling/);
   workspace.selected = { id: "two" };
   assert.doesNotMatch(visible(), /86%|Board online|Scanning/);
+});
+
+test("History lets the clock grow and wraps event details when space runs out", () => {
+  const row = HistoryRow({ at: new Date().toISOString(), type: "Scans", title: "Bowl 1 scanned" });
+  const clock = findNode(row, node => node.type === "Text");
+  assert.equal(Object.assign({}, ...clock.props.style).width, undefined);
+  assert.equal(Object.assign({}, ...row.props.children.props.style).flexWrap, "wrap");
+});
+
+test("Diagnostics gives the label and reading separate full lines at larger text sizes", async (t) => {
+  mockPi(t, { status: () => legacyStatus });
+  const app = await startApp();
+  const diagnostics = mountScreen(DiagnosticsScreen, app.read);
+  const sensor = findNode(diagnostics.read(), node => node.props?.label === "Coolers 1 / 2");
+  const reading = () => sensor.type(sensor.props);
+  const style = node => Object.assign({}, ...node.props.style);
+  assert.equal(style(reading()).flexDirection, "row");
+  t.after(() => { delete globalThis.pawPlateFontScale; });
+  globalThis.pawPlateFontScale = 2;
+  const stacked = reading();
+  assert.equal(style(stacked).flexDirection, "column");
+  assert.equal(style(stacked.props.children[0]).flex, undefined);
+  assert.equal(style(stacked.props.children[1]).maxWidth, undefined);
 });
 
 test("cloud History filters and deduplicates activity for the selected feeder", async (t) => {
@@ -949,11 +1057,14 @@ test("cloud schedule picker preserves wall time and scopes updates and deletion 
 
   findNode(screen.read(), node => node.props?.accessibilityLabel?.startsWith("Edit schedule,")).props.onPress();
   assert.deepEqual(time.wheel().value, { hour: 16, minute: 45 });
+  assert.ok(screenText(screen.read()).includes("Bowl 1"));
+  assert.equal(findNode(screen.read(), node => node.props?.title === "Bowl 1"), undefined);
   assert.equal(scheduleEnabled().props.value, true);
   scheduleEnabled().props.onValueChange(false);
   press("Save schedule");
   await setImmediate();
-  assert.equal(writes[1].body.enabled, false);
+  assert.deepEqual(writes[1].body, { local_time: "16:45", timezone: "America/Toronto", enabled: false });
+  assert.equal(writes[1].filters.bowl_id, "eq.bowl");
   const toggle = findNode(screen.read(), node => node.props?.accessibilityLabel?.startsWith("Enable Bowl"));
   assert.equal(toggle.props.value, false);
   toggle.props.onValueChange(true);
@@ -1219,6 +1330,468 @@ test("status preserves the legacy payload and rejects a malformed hardware envel
 
   response = { ...legacyStatus, hardware: { ...freshHardware, sample_age_ms: -1 } };
   assert.deepEqual(await getPawPlateStatus(), legacyStatus);
+});
+
+function mockGateway(t) {
+  const original = process.env.EXPO_PUBLIC_ANALYSIS_URL;
+  process.env.EXPO_PUBLIC_ANALYSIS_URL = "https://gateway.invalid";
+  t.after(() => {
+    if (original === undefined) delete process.env.EXPO_PUBLIC_ANALYSIS_URL;
+    else process.env.EXPO_PUBLIC_ANALYSIS_URL = original;
+  });
+  const id = "43ad95f0-0c81-4516-82e4-048ae446d230";
+  const workspace = { local: false, selected: { id }, session: { user: { id: "owner" }, access_token: "fixture" } };
+  return { id, workspace };
+}
+
+test("QA Metro isolates local requests even with a conflicting client environment", () => {
+  const run = spawnSync(process.execPath, ["-e", `
+    const assert = require("node:assert/strict");
+    const { resolver } = require("./metro.config.js");
+    for (const file of ["/work/UI/.env", "C:/work/UI/.env.development.local"]) {
+      assert.ok(resolver.blockList.some(rule => rule.test(file)), "exclude dotenv from Metro in QA");
+    }
+    const resolve = (name, dev, path) => resolver.resolveRequest({
+      dev, originModulePath: path, resolveRequest: () => ({ filePath: "original" }),
+    }, name, "ios").filePath;
+    process.env.EXPO_PUBLIC_PI_API_URL = "https://sentinel.invalid";
+    global.fetch = () => assert.fail("escaped QA");
+    for (const path of ["/work/UI/services/pawplateApi.ts", "C:/work/UI/services/pawplateApi.ts".replaceAll("/", String.fromCharCode(92))]) {
+      const api = require(resolve("../constants/api", true, path));
+      assert.equal(api.PI_API_BASE_URL, "https://local.qa.invalid");
+      api.fetchPi("/status", {}).then(res => res.json()).then(status => assert.equal(status.food_detection, "shadow"));
+      api.fetchPi("/detect-food", {body: '{"bowl_id":1}'}).then(res => res.json()).then(scan => assert.equal(scan.detection_source, "shadow"));
+      for (const name of ["../constants/api", "./cloudSession", "@react-native-async-storage/async-storage", "expo/fetch"]) {
+        assert.throws(() => resolve(name, false, path.replace("pawplateApi", "aiGateway")), /development bundle/);
+      }
+    }
+  `], { cwd: new URL(appRoot), encoding: "utf8", env: { ...process.env, PAWPLATE_AI_QA: "1",
+    EXPO_NO_DOTENV: "1", EXPO_PUBLIC_SUPABASE_URL: "", EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY: "",
+    EXPO_PUBLIC_ANALYSIS_URL: "https://ai.qa.invalid", EXPO_PUBLIC_PI_API_URL: "https://local.qa.invalid" } });
+  assert.equal(run.status, 0, run.stderr);
+});
+
+test("QA keeps consent per feeder and never forwards a request to a live service", async t => {
+  const { fetch, kitchen, office } = (await import("./qa/gateway.js")).default;
+  const network = t.mock.method(globalThis, "fetch", () => { throw Error("Unexpected network request"); });
+  const request = (path, feeder_id, body) => fetch("https://ai.qa.invalid/" + path, {
+    headers: { Authorization: "Bearer qa-only" }, body: JSON.stringify({ feeder_id, ...body }),
+  });
+  const ask = id => request("feeder-question", id, { days: 7, consent: true, question: "What is in bowl 2?" });
+  assert.equal((await ask(kitchen)).ok, false);
+  const grant = { revision: 0, enabled: true, permissions: { assistant: true } };
+  assert.equal((await request("ai-settings", kitchen, grant)).ok, true);
+  assert.equal((await ask(kitchen)).ok, true);
+  assert.equal((await ask(office)).ok, false);
+  assert.equal((await request("ai-settings", kitchen, grant)).ok, false);
+  assert.equal((await request("ai-settings", kitchen, { ...grant, revision: 1, enabled: false })).ok, true);
+  assert.equal((await ask(kitchen)).ok, false);
+  assert.equal(network.mock.callCount(), 0);
+});
+
+test("AI settings save explicit owner permissions and separate held and reconciled costs", async (t) => {
+  const { id, workspace } = mockGateway(t);
+  const settings = mountScreen(SettingsScreen, () => ({}), () => workspace);
+  const entry = () => findNode(settings.read(), node => node.type?.name === "AISettings");
+  const card = entry();
+  assert.ok(card, "Cloud Settings offers AI controls");
+  const screen = mountScreen(() => card.type(card.props));
+  const text = () => screenText(screen.read()).join(" ");
+  const toggle = label => findNode(screen.read(), n => n.type === "Switch" && n.props.accessibilityLabel === label).props;
+  const action = label => findNode(screen.read(), n => n.type === "Pressable" && screenText(n).includes(label)).props;
+  const purposes = ["routine_fallback", "bowl_analysis", "insights", "assistant"].map((purpose, i) => ({
+    purpose, allowed: i === 0, status: ["expired", "exhausted", "rate_limited", "unavailable"][i],
+    requests: 4, held_nano: 301152000, reconciled_nano: 750, limit_nano: i ? 1000000000 : null, rpm: i ? 3 : null,
+  }));
+  const snapshot = { feeder_id: id, revision: 3, enabled: false, global_limit_nano: 5000000000, global_rpm: 10,
+    minimum_reservation_nano: 301152000, purposes };
+  let next = snapshot;
+  const http = t.mock.method(globalThis, "fetch", async () => next ? Response.json(next) : new Response("", { status: 409 }));
+  assert.equal(http.mock.callCount(), 0);
+  const loading = action("Load AI settings").onPress();
+  assert.equal(action("Load AI settings").loading, true);
+  await loading;
+  const [url, init] = http.mock.calls[0].arguments;
+  assert.equal(url, "https://gateway.invalid/ai-settings?feeder_id=" + id);
+  assert.equal(init.headers.Authorization, "Bearer fixture");
+  assert.match(text(), /\$5.00.*10.*expired.*held.*\$0.301152.*reconciled.*\$0.00000075.*exhausted.*rate limited.*unavailable/is);
+  assert.equal(toggle("Automatic fallback").value, true);
+  assert.match(text(), /Cloud AI Off/);
+  assert.ok(text().indexOf("Save permissions") < text().indexOf("Reconciled"),
+    "permission controls and Save stay together before the detailed cost breakdown");
+  assert.match(text(), /Usage by feature/);
+  assert.match(toggle("Automatic fallback").accessibilityHint, /cropped image/);
+  toggle("Feeder assistant").onValueChange(true);
+  toggle("Feeder assistant").onValueChange(false);
+  assert.equal(action("Save permissions").disabled, true);
+  assert.doesNotMatch(text(), /Unsaved changes/);
+  toggle("Cloud AI").onValueChange(true);
+  toggle("Automatic fallback").onValueChange(false);
+  toggle("Feeder assistant").onValueChange(true);
+  assert.equal(http.mock.callCount(), 1);
+  const save = action("Save permissions").onPress;
+  next = { ...snapshot, enabled: true, revision: 4, purposes: purposes.map(row => ({ ...row, allowed: row.purpose === "assistant" })) };
+  const pending = save();
+  assert.equal(action("Save permissions").loading, true);
+  assert.equal(action("Refresh settings").loading, false);
+  await save();
+  await pending;
+  assert.equal(http.mock.callCount(), 2);
+  const [postUrl, post] = http.mock.calls[1].arguments;
+  assert.equal(postUrl, "https://gateway.invalid/ai-settings");
+  assert.equal(post.method, "POST");
+  assert.deepEqual(JSON.parse(post.body), { feeder_id: id, revision: 3, enabled: true,
+    permissions: { routine_fallback: false, bowl_analysis: false, insights: false, assistant: true } });
+  globalThis.pawPlateAnnouncements = [];
+  t.after(() => { delete globalThis.pawPlateAnnouncements; });
+  screen.update();
+  assert.match(text(), /permissions saved/i);
+  assert.match(text(), /Feeder assistant On/);
+  assert.ok(findNode(screen.read(), n => n.type === "View" && screenText(n).includes("Permissions saved.")
+    && findNode(n, child => child.props?.name === "connection-check")));
+  toggle("Cloud AI").onValueChange(false);
+  screen.update();
+  assert.equal(globalThis.pawPlateAnnouncements.at(-1), "Unsaved changes.");
+  assert.doesNotMatch(text(), /permissions saved/i);
+  await action("Save permissions").onPress();
+  assert.match(text(), /unconfirmed/i);
+  await action("Load AI settings").onPress();
+  toggle("Cloud AI").onValueChange(false);
+  next = null;
+  await action("Save permissions").onPress();
+  assert.match(text(), /refresh/i);
+  for (const invalid of [{ feeder_id: "wrong" }, { revision: -1 }, { global_rpm: 1.2 }, { purposes: [...purposes.slice(1), purposes[1]] },
+    { purposes: [{ ...purposes[0], held_nano: -1 }, ...purposes.slice(1)] }, { extra: "sensitive" }]) {
+    next = { ...snapshot, ...invalid };
+    await action("Load AI settings").onPress();
+    assert.match(text(), /unavailable/i);
+    assert.doesNotMatch(text(), /301152|sensitive/);
+  }
+  workspace.selected.id = "other";
+  assert.notEqual(entry().key, card.key);
+  workspace.selected.id = id;
+  workspace.session.user.id = "new owner";
+  assert.notEqual(entry().key, card.key);
+});
+
+test("feeder assistant sends one consented question and refuses commands or wrong-scope replies", async (t) => {
+  const { id, workspace } = mockGateway(t);
+  const history = mountScreen(CloudHistory, undefined, () => workspace);
+  const entry = () => findNode(history.read(), node => node.type?.name === "FeederAssistant");
+  const card = entry();
+  assert.ok(card, "History includes a read-only assistant");
+  const screen = mountScreen(() => card.type(card.props));
+  const text = () => screenText(screen.read()).join(" ");
+  const edit = value => findNode(screen.read(), n => n.type === "TextInput").props.onChangeText(value);
+  const button = label => findNode(screen.read(), n => n.type === "Pressable" && screenText(n).includes(label)).props;
+  const result = { feeder_id: id, days: 30, as_of: new Date().toISOString(), stale: true, answer: "Bowl 2 was recorded as empty." };
+  let reply = () => Response.json(result);
+  const http = t.mock.method(globalThis, "fetch", async () => reply());
+  assert.equal(button("Ask about this feeder").accessibilityState.expanded, false);
+  button("Ask about this feeder").onPress();
+  assert.equal(button("Hide assistant").accessibilityState.expanded, true);
+  assert.equal(findNode(screen.read(), n => n.type === "TextInput").props.multiline, true);
+  assert.equal(findNode(screen.read(), n => n.type === "TextInput").props.numberOfLines, 3);
+  assert.match(text(), /30 days.*OpenAI.*cost/is);
+  assert.equal(button("Send question").disabled, true);
+  button("Bowl contents").onPress();
+  assert.equal(findNode(screen.read(), n => n.type === "TextInput").props.value, "What is in bowl 2?");
+  assert.equal(http.mock.callCount(), 0, "choosing an example only fills the draft");
+  edit("What is in bowl 2?");
+  assert.equal(http.mock.callCount(), 0);
+  const send = button("Send question").onPress;
+  const pending = send();
+  await send();
+  assert.equal(button("Send question").disabled, true);
+  assert.equal(button("Send question").loading, true);
+  assert.equal(button("Send question").accessibilityLabel, "Send question");
+  globalThis.pawPlateAnnouncements = [];
+  t.after(() => { delete globalThis.pawPlateAnnouncements; });
+  await pending;
+  screen.update();
+  screen.update();
+  assert.deepEqual(globalThis.pawPlateAnnouncements, ["Answer available. Records may be stale."]);
+  assert.equal(http.mock.callCount(), 1);
+  const [url, init] = http.mock.calls[0].arguments;
+  assert.equal(url, "https://gateway.invalid/feeder-question");
+  assert.equal(init.headers.Authorization, "Bearer fixture");
+  const body = JSON.parse(init.body);
+  assert.match(body.request_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(body, { feeder_id: id, days: 30, request_id: body.request_id, consent: true, question: "What is in bowl 2?" });
+  assert.match(text(), /recorded as empty.*As of.*stale/is);
+  edit("Feed bowl 1");
+  assert.doesNotMatch(text(), /recorded as empty/);
+  reply = () => Response.json({ detail: "raw error" }, { status: 422 });
+  await button("Send question").onPress();
+  assert.match(text(), /read-only.*cannot/i);
+  assert.doesNotMatch(text(), /raw error/);
+  for (const invalid of [{ feeder_id: "other" }, { days: 1 }, { stale: "true" }, { as_of: "unknown" }]) {
+    edit("Is the feeder online?");
+    reply = () => Response.json({ ...result, ...invalid });
+    await button("Send question").onPress();
+    assert.match(text(), /unavailable/i);
+    assert.doesNotMatch(text(), /recorded as empty/);
+  }
+  edit("What schedules are enabled?");
+  reply = () => { throw Error("sensitive info"); };
+  await button("Send question").onPress();
+  assert.match(text(), /unavailable/i);
+  assert.doesNotMatch(text(), /sensitive info/);
+  workspace.selected.id = "other";
+  assert.notEqual(entry().key, card.key);
+  workspace.selected.id = id;
+  workspace.session.user.id = "new owner";
+  assert.notEqual(entry().key, card.key);
+  assert.ok(http.mock.calls.every(call => call.arguments[0] === url && call.arguments[1].method === "POST"));
+});
+
+test("feeding insights show scoped counts and keep them when the optional highlight fails", async (t) => {
+  const { id, workspace } = mockGateway(t);
+  const history = mountScreen(CloudHistory, undefined, () => workspace);
+  const entry = () => findNode(history.read(), node => node.type?.name === "FeedingInsights");
+  const card = entry();
+  assert.ok(card, "History offers insights");
+  assert.ok(findNode(history.read(), node => node.props?.accessibilityLabel === "History tools"
+    && findNode(node, child => child.type?.name === "FeedingInsights")
+    && findNode(node, child => child.type?.name === "FeederAssistant")));
+  const screen = mountScreen(() => card.type(card.props));
+  const text = () => screenText(screen.read()).join(" ");
+  const press = label => findNode(screen.read(), node => node.type === "Pressable" && screenText(node).includes(label)).props.onPress();
+  const now = Date.now();
+  const summary = { feeder_id: id, days: 30, start: new Date(now - 30 * 86400000).toISOString(),
+    end: new Date(now).toISOString(), latest: new Date(now - 60000).toISOString(), stale: false,
+    scans: 6, requests: 5, completed: 4, scheduled: 3, changes: 2, first_half: 1, second_half: 3, highlight: null };
+  let next = summary;
+  const http = t.mock.method(globalThis, "fetch", async () => Response.json(next));
+  assert.equal(http.mock.callCount(), 0);
+  await press("Show insights");
+  const [url, opts] = http.mock.calls[0].arguments;
+  assert.equal(url, "https://gateway.invalid/feeding-insights?feeder_id=" + id + "&days=30");
+  assert.equal(opts.headers.Authorization, "Bearer fixture");
+  assert.match(text(), /6 scans.*4 completed.*3 scheduled.*2 schedule changes.*1.*3.*consumption/is);
+  const clock = t.mock.method(Date, "now", () => now + 86_400_001);
+  assert.match(text(), /stale/i);
+  assert.doesNotMatch(text(), /AI highlight/);
+  clock.mock.restore();
+  press("AI highlight");
+  assert.match(text(), /counts only.*cost/i);
+  press("Decline");
+  assert.equal(http.mock.callCount(), 1);
+  assert.ok(http.mock.calls.every(call => call.arguments[1].method === "GET"));
+  assert.match(text(), /6 scans/);
+  next = { ...summary, highlight: "consumed 100 g" };
+  press("AI highlight");
+  await press("Send counts");
+  const [postUrl, post] = http.mock.calls[1].arguments;
+  assert.equal(postUrl, "https://gateway.invalid/feeding-insights");
+  assert.equal(post.method, "POST");
+  const payload = JSON.parse(post.body);
+  assert.match(payload.request_id, /^[0-9a-f-]{36}$/);
+  assert.deepEqual(payload, { feeder_id: id, days: 30, consent: true, request_id: payload.request_id });
+  assert.match(text(), /6 scans/);
+  assert.match(text(), /unavailable/i);
+  assert.doesNotMatch(text(), /100 g/);
+  next = { ...summary, highlight: "scans" };
+  press("AI highlight");
+  await press("Send counts");
+  assert.match(text(), /AI highlight.*6 scans/is);
+  next = summary;
+  await press("Refresh insights");
+  next = { ...summary, scans: 0, highlight: "scans" };
+  press("AI highlight");
+  await press("Send counts");
+  assert.match(text(), /unavailable/i);
+  next = { ...summary, scans: 3 };
+  press("AI highlight");
+  await press("Send counts");
+  assert.match(text(), /3 scans.*No highlight selected/is);
+  next = { ...summary, stale: true, scans: 2, latest: new Date(now - 2 * 86_400_000).toISOString() };
+  press("AI highlight");
+  await press("Send counts");
+  assert.match(text(), /stale.*2 scans/is);
+  assert.doesNotMatch(text(), /3 scans|AI highlight|Keeping the previous summary/i);
+  press("Hide insights");
+  assert.doesNotMatch(text(), /6 scans/);
+  for (const invalid of [{ feeder_id: "wrong" }, { days: 1 }, { scans: -1 }, { first_half: 50 }, { latest: "invalid" }]) {
+    next = { ...summary, ...invalid };
+    await press(text().includes("Refresh insights") ? "Refresh insights" : "Show insights");
+    assert.match(text(), /unavailable/i);
+    assert.doesNotMatch(text(), /6 scans/);
+  }
+  next = { ...summary, stale: true, scans: 1, requests: 0, completed: 0, scheduled: 0, changes: 0, first_half: 0, second_half: 0 };
+  await press("Show insights");
+  assert.match(text(), /stale/i);
+  assert.match(text(), /too few/i);
+  next = { ...next, latest: null, scans: 0 };
+  await press("Refresh insights");
+  assert.match(text(), /No records/);
+  next = { ...summary, scans: 0, completed: 0, changes: 0, first_half: 0, second_half: 0 };
+  await press("Refresh insights");
+  assert.match(text(), /5 requests/);
+  assert.doesNotMatch(text(), /AI highlight/);
+  workspace.selected.id = "other";
+  assert.notEqual(entry().key, card.key);
+  workspace.selected.id = id;
+  for (const period of ["Past 30 days", "Past 7 days"])
+    findNode(history.read(), node => node.props?.accessibilityLabel === period).props.onPress();
+  assert.notEqual(entry().key, card.key);
+  assert.equal(entry().props.days, 7);
+});
+
+test("remote Bowls renders feeding and analysis with distinct keys for the same owner and feeder", async (t) => {
+  const { default: Bowls } = await import("../app/(tabs)/bowls.tsx");
+  const { workspace, id } = mockGateway(t);
+  t.mock.method(globalThis, "fetch", async (url) =>
+    Response.json(String(url).includes("/feeders?") ? [{ id }] : []));
+  setClient(createCloudClient("https://test.supabase.co", "sb_publishable_test", { persistSession: false }));
+  const render = Component => mountScreen(Component, undefined, () => workspace);
+  const remote = render(render(Bowls).read().type);
+  t.after(() => { remote.blur(); setClient(null); });
+  remote.focus();
+  await setImmediate();
+  const feed = findNode(remote.read(), node => node.type === CloudFeed);
+  const analysis = findNode(remote.read(), node => node.type?.name === "BowlAnalysis");
+  assert.ok(feed && analysis);
+  assert.notEqual(feed.key, analysis.key);
+});
+
+test("detailed bowl analysis requires fresh scoped consent and only displays validated observations", async (t) => {
+  const { default: Bowls } = await import("../app/(tabs)/bowls.tsx");
+  const oldUrl = process.env.EXPO_PUBLIC_ANALYSIS_URL;
+  t.after(() => {
+    if (oldUrl === undefined) delete process.env.EXPO_PUBLIC_ANALYSIS_URL;
+    else process.env.EXPO_PUBLIC_ANALYSIS_URL = oldUrl;
+  });
+  const id = "43ad95f0-0c81-4516-82e4-048ae446d230";
+  const capture = { feeder_id: id, detection_id: "e8366211-4fb9-453f-a264-329b5e889034", bowl_id: 2,
+    captured_at: new Date().toISOString() };
+  const workspace = { local: false, selected: { id }, session: { user: { id: "owner" }, access_token: "fixture" } };
+  const render = Component => mountScreen(Component, undefined, () => workspace);
+  const remote = render(render(Bowls).read().type);
+  const card = () => findNode(remote.read(), node => node.type?.name === "BowlAnalysis");
+  assert.ok(card(), "AI analysis entry in remote Bowls");
+  const entry = card();
+  const screen = render(() => entry.type(entry.props));
+  const content = () => screenText(screen.read()).join(" ");
+  const action = label => findNode(screen.read(), node =>
+    node.type === "Pressable" && screenText(node).includes(label))?.props.onPress;
+  let preview = capture;
+  let answer = { appearance: "wet_food", texture: "chunky", remaining: "some", uncertain: true };
+  const http = t.mock.method(globalThis, "fetch", async (_, init) => Response.json(init.method === "POST" ? answer : preview));
+  process.env.EXPO_PUBLIC_ANALYSIS_URL = "http://insecure.invalid";
+  assert.match(content(), /unavailable/i);
+  process.env.EXPO_PUBLIC_ANALYSIS_URL = "https://gateway.invalid";
+  assert.equal(http.mock.callCount(), 0);
+  await action("Check latest capture")();
+  const [url, request] = http.mock.calls[0].arguments;
+  assert.equal(url, "https://gateway.invalid/bowl-analysis?feeder_id=" + id);
+  assert.equal(request.headers.Authorization, "Bearer fixture");
+  assert.equal(request.redirect, "error");
+  assert.match(content(), /Bowl 2.*OpenAI.*cost/i);
+  assert.match(content(), /Review capture/);
+  assert.ok(content().indexOf("Decline") < content().indexOf("Send crop for analysis"));
+  action("Decline")();
+  assert.match(content(), /declined/i);
+  assert.equal(http.mock.callCount(), 1);
+  await action("Check latest capture")();
+  const clock = t.mock.method(Date, "now", () => Date.parse(capture.captured_at) + 301000);
+  await action("Send crop for analysis")();
+  clock.mock.restore();
+  assert.match(content(), /unavailable/i);
+  assert.equal(http.mock.callCount(), 2);
+  for (const invalid of [{ feeder_id: "other" }, { captured_at: new Date(Date.now() - 301000).toISOString() },
+    { detection_id: "" }, { bowl_id: 4 }, { uncertain: true, appearance: "untrusted" }]) {
+    preview = { ...capture, ...invalid };
+    await action("Check latest capture")();
+    assert.match(content(), /unavailable/i);
+    assert.equal(action("Send crop for analysis"), undefined);
+  }
+  preview = capture;
+  await action("Check latest capture")();
+  const send = action("Send crop for analysis");
+  const pending = send();
+  await send();
+  assert.match(content(), /Analyzing/);
+  assert.equal(findNode(screen.read(), node => node.props?.accessibilityLabel === "Check latest capture").props.loading, true);
+  await pending;
+  const posts = http.mock.calls.filter(call => call.arguments[1].method === "POST");
+  assert.equal(posts.length, 1);
+  assert.equal(posts[0].arguments[0], "https://gateway.invalid/bowl-analysis");
+  assert.equal(posts[0].arguments[1].headers.Authorization, "Bearer fixture");
+  assert.deepEqual(JSON.parse(posts[0].arguments[1].body), { feeder_id: id, detection_id: capture.detection_id, image_consent: true });
+  assert.match(content(), /Bowl 2.*wet food.*chunky.*some.*uncertain/is);
+  answer = { ...answer, remaining: "100 g" };
+  await action("Check latest capture")();
+  await action("Send crop for analysis")();
+  assert.match(content(), /unavailable/i);
+  assert.doesNotMatch(content(), /100 g|chunky/);
+  workspace.selected = { id: "other" };
+  assert.notEqual(card().key, entry.key);
+  workspace.selected = { id };
+  workspace.session.user.id = "other owner";
+  assert.notEqual(card().key, entry.key);
+});
+
+test("Settings and Bowls show reported classification modes, never infer activation", async (t) => {
+  let response;
+  mockPi(t, { status: () => response });
+  const app = await startApp();
+  const screens = [SettingsScreen, BowlsScreen].map(Screen => mountScreen(Screen, app.read));
+  for (const [mode, label] of [["legacy", "Legacy cloud"], ["shadow", "Shadow"],
+    ["hybrid", "Hybrid"], ["local_only", "Local only"], ["future", "Mode unavailable"], [undefined, "Mode unavailable"]]) {
+    response = { ...legacyStatus, timestamp: new Date().toISOString(), food_detection: mode };
+    await app.read().refreshStatus();
+    for (const screen of screens) assert.match(screenText(screen.read()).join(" "), new RegExp(label));
+  }
+  response = { ...response, food_detection: "unavailable", requested_food_detection: "hybrid" };
+  await app.read().refreshStatus();
+  assert.match(screenText(screens[0].read()).join(" "), /Hybrid requested.*unavailable/i);
+  const card = findNode(screens[1].read(), node => node.props?.bowlId === 1);
+  assert.equal(findNode(card.type(card.props), node => node.props?.accessibilityLabel === "Scan Bowl 1").props.disabled, true);
+  response = { ...legacyStatus, food_detection: "hybrid" };
+  await app.read().refreshStatus();
+  assert.match(screenText(screens[0].read()).join(" "), /status is stale/);
+  response = { ...legacyStatus, food_detection: "legacy" };
+  await app.read().refreshStatus();
+  assert.match(screenText(screens[1].read()).join(" "), /stale.*cloud/i);
+  const staleCard = findNode(screens[1].read(), node => node.props?.bowlId === 1);
+  assert.equal(staleCard.props.scanDisabled, true);
+  assert.ok(findNode(screens[1].read(), node => node.props?.accessibilityLabel === "Refresh scan mode"));
+  response.connected = false;
+  await app.read().refreshStatus();
+  assert.match(screenText(screens[0].read()).join(" "), /Offline/);
+  response = { ...legacyStatus, timestamp: new Date().toISOString(), food_detection: "hybrid" };
+  await app.read().refreshStatus();
+  const workspace = { local: false, session: { user: { id: "owner" } }, selected: { id: "one" } };
+  const cloud = mountScreen(SettingsScreen, app.read, () => workspace);
+  assert.match(screenText(cloud.read()).join(" "), /Mode unavailable in cloud telemetry/);
+  workspace.selected = { id: "two" };
+  assert.doesNotMatch(screenText(cloud.read()).join(" "), /Hybrid/);
+});
+
+test("saved scan provenance stays with the result and shadow cannot reveal a candidate", async (t) => {
+  const scan = detection({ detection_source: "local", analysis: {
+    food_class: "milk_bowl", confidence: "medium", model_used: "test-model", food_present: true, notes: "Candidate"
+  } });
+  mockPi(t, { scan });
+  const app = await startApp();
+  const screen = mountScreen(BowlsScreen, app.read);
+  await app.read().scanBowl(2);
+  assert.match(screenText(screen.read()).join(" "), /Medium Confidence.*Local.*test-model/);
+  assert.equal((await loadSavedBowlResults())[2].detectionSource, "local");
+  scan.detection_source = "shadow";
+  await app.read().scanBowl(2);
+  assert.equal(app.read().bowlResults[2].analysis.foodPresent, false);
+  const text = screenText(screen.read()).join(" ");
+  assert.match(text, /Unclear.*Shadow/);
+  assert.doesNotMatch(text, /Candidate|Milk|Medium Confidence/);
+  scan.detection_source = "cloud";
+  scan.captured_at = "";
+  scan.analysis = { food_class: "unclear" };
+  await app.read().scanBowl(2);
+  const sparse = screenText(screen.read()).join(" ");
+  assert.match(sparse, /Confidence unavailable.*Cloud fallback/);
+  assert.doesNotMatch(sparse, /test-model|Invalid Date/);
 });
 
 test("status preserves valid NTC values and isolates malformed readings", async (t) => {

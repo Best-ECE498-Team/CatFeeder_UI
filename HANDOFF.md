@@ -1,8 +1,262 @@
 # PawPlate handoff
 
-Milestone 4 UI checked December 25, 2026. The repository and deployment inventory below dates from December 20.
+## December 28 · Milestone 4.13 owner acceptance
+
+**Milestone 4.13 and Phase 4 closed on December 28, 2026 with accepted deferrals.** The owner accepted the [remaining deferrals](docs/verification/phase4-app-completion.md#accepted-deferrals). [Final results by suite](docs/verification/phase4-app-completion.md#final-results-by-suite) supersede earlier counts and partial checklists. Phase 5 has not started.
+
+**[Pre-PR review and retest](docs/verification/phase4-app-completion.md#pre-pr-review-and-retest)** fixed capture-time policy binding, conflicting token prices and remote schedule edits. All 66 UI tests, 51 Windows backend tests and four isolated SQL scripts passed with no failures or skips. TypeScript and both native exports passed. The counts below describe the earlier acceptance run.
+
+- Passed 66 UI tests, 48 Windows backend tests, 43 Linux simulator tests and one Linux restart test. All 92 Python methods were accounted for. TypeScript, Android and iOS exports and the private bundle verification passed.
+- Passed four isolated SQL scripts and one hosted rollback-only isolation script. Two synthetic users and three development feeders exercised owner, non-owner and unassigned roles, disabled schedule protection and repeated fault deduplication. The post-check found zero leftover fixtures or requests. No real owner data was changed in this run.
+- Compared all 15 Figma screens. Both sizes passed 48 web cases each, plus 12 AI cases and four offline and recovery checks. No failures or skips in those executed suites. One separate two-login script was skipped because no second login was available.
+- Real two-login sessions and remaining native simulator workflows need authorized fixtures. Android and TalkBack require a device. VoiceOver remains optional. Native push requires a development build and separate authorization. Live Stage C still requires commissioning. The CLI could not use direct IPv6. An authenticated IPv4 pooler check remains pending. The temporary WSL distribution was removed.
+
+**Stage B passed on desktop.** [History highlight evidence](docs/verification/phase4-app-completion.md#stage-b-history-highlight) covers the existing hosted development feeder. Both separately approved schedules stayed disabled and were deleted without feed requests. Only the post-migration pair of events was recorded. One separately approved counts-only highlight returned the two schedule changes in 2.238 seconds. US$0.000117 reconciled with zero held. All three acceptance ledgers passed integrity checks with permissions off. Preserve the new ledger and attempt marker under `%LOCALAPPDATA%\PawPlate\acceptance\history413`. No paid authorization remains. The desktop passed 48 backend tests, 66 UI tests and TypeScript.
+
+**Migration status.** The [three active local migrations](docs/verification/phase4-activity-migration.md#local-reconciliation) now match the unchanged hosted ledger, including the restored foundation and guarded activity version `20261229000841`. The push file is unchanged under `supabase/pending/`. Leave it there. The CLI exited before planning because direct IPv6 was unavailable. Verify an empty plan through an authenticated IPv4 pooler before future deployment. No replays or manual history edits.
+
+**Stage C stays gated.** The [camera readiness assessment](docs/verification/phase4-app-completion.md#stage-c-camera-readiness) found no commissioned installed-camera thresholds, independent holdout acceptance or eligible hybrid capture. Keep the research model in its approved scope. No Pi work, image upload or physical test was performed. Phase 5 and Phase 6 gates remain in place.
+
+**iPhone follow-up.** The iPhone reconnected after restarting the main project from `UI/` with `npm start -- --go --lan --port 8413` and the local API disabled for this session. The owner reported two [Larger Text issues](docs/verification/phase4-app-completion.md#december-28--native-accessibility-retest) in History and Diagnostics. The fixes passed 66 UI tests, TypeScript and both native exports. The owner confirmed both fixes, Reduce Motion and the [navigation and schedule draft checks](docs/verification/phase4-app-completion.md#iphone-navigation-and-schedule-drafts) on iPhone. The [eight-screen visual walkthrough](docs/verification/phase4-app-completion.md#iphone-visual-walkthrough) passed in both themes. The owner confirmed [History filters](docs/verification/phase4-app-completion.md#iphone-history-filters) for all three date ranges. The iPhone VoiceOver walkthrough is optional for 4.13 and was not run.
+
+**Resume here.** Branch `20261227-AI_Extension` covers 4.8–4.13 from base `3665ffd`. Keep local Supabase CLI state under the ignored `supabase/.temp/` directory. See the [acceptance record](docs/verification/phase4-app-completion.md#hosted-owner-and-desktop-gateway) and [technical matrix](docs/plans/pawplate-milestones.md#phase-4-ai-extension-acceptance-checks). Earlier snapshots below reflect their own test environments.
+
+**Earlier iPhone evidence.** The [private HTTPS iPhone test](docs/verification/phase4-app-completion.md#private-https-gateway-on-iphone) passed owner authentication, settings, summaries for all three periods, recovery from a controlled 503 and one live question. The stale Bowl 2 answer matched the independent lookup in 2.688 seconds. The iPhone test ledger reconciled US$0.00013125 with no hold. The owner verified usage and revoked all grants. Both temporary listeners are closed. The test key and certificate files were removed, the owner confirmed removal of iPhone trust and the main Expo bundle no longer points to the test gateway. Preserve `%LOCALAPPDATA%\PawPlate\acceptance\ios413\ai-spend.sqlite3` and its attempt marker. Both single-question approvals are exhausted. No retries.
+
+**Earlier desktop-only test.** The existing owner signed in to hosted Supabase through a private desktop prompt. The real FastAPI routes ran in process with no public listener. One approved OpenAI question about Bowl 2 returned the same stale result as the independent owner lookup in 2.06 seconds. The gateway reconciled US$0.00013125 against a US$0.31 ceiling. Retain the private ledger at `%LOCALAPPDATA%\PawPlate\acceptance\ai-spend.sqlite3`. It has one settled entry, no hold and all grants off. Temporary policy removed and desktop sessions signed out. Obtain fresh approval before any further paid request, production change or Pi staging.
+
+**Earlier desktop evidence.** The gateway returned the correct 1, 7 and 30 day totals. At that point no recent activity qualified for a highlight. Missing capture and refused consent prevented image analysis. Permission save, revision conflict, refresh and revocation passed in isolated storage. Home exposes the schedule and offline warning to assistive technology. History accepts updated counts without a highlight. All five tab captions fit at 320 pixels with 135% browser text in both Grass themes. UI fingerprint `2d6a08f71c54` passed 64 UI tests, TypeScript and both native exports. The desktop backend passed 46 tests with the verified private bundle and no skips.
+
+**What remains.** The main Expo Go project runs from `UI/` on port 8413. The private test established iPhone connectivity to a temporary desktop gateway. No permanent gateway was deployed. Never send an owner token to a local HTTP endpoint. The [manual matrix](docs/verification/phase4-app-completion.md#manual-matrix) describes the device checks. Use the accepted deferrals above for current scope. The live highlight ran on desktop. No account or test schedule authorization remains. Keep actuators disabled, leave the Pi and production configuration untouched, and defer independent physical validation to Phase 6.
+
+## December 28 · AI screens and shared QA
+
+**Home is the signed-in dashboard.** The single Expo Go server on port 8413 was returned to the main app after testing. The iPhone owner confirmed Home, Bowls, History and Settings. A report older than 20 seconds is stale even when cloud sign-in works. Home shows its date and time, the cat, Retry and the unconfirmed feeding warning together. The owner confirmed the cat fix.
+
+**Use one project.** From `UI/`, use `npm start -- --go --port 8413` for normal development or, after stopping it, `npm run qa -- --port 8413` for fictional QA Kitchen and QA Office. Never copy the app or CSS into another directory. Reopen the project when switching. QA starts at the feeder chooser without credentials and uses in-memory storage. Only test a local scan when the QA address reads `https://local.qa.invalid`. Stop QA and restart the normal configuration afterward. Keep any physical endpoint blocked unless separately authorized.
+
+**Retest.** On iPhone all five switches, saving, refresh, dark mode, capture decline, insights, assistant keyboard, changing feeders, local Shadow → Unclear and returning to cloud passed with fixtures. Desktop passed 64 UI tests, TypeScript and Android/iOS exports. See the [verification record](docs/verification/phase4-app-completion.md) for the final code comparison, review fixes, pending accessibility and live checks. No paid requests, production changes, Pi access or actuation in this pass.
 
 The [PawPlate milestone roadmap](docs/plans/PawPlate_Milestone_Roadmap.md) is authoritative for milestone numbering, sequence, and progress. The [technical task and acceptance criteria plan](docs/plans/pawplate-milestones.md) retains the implementation tasks and verification criteria.
+
+## Phase 4 signed-in follow-up · December 27, 2026
+
+**Read the [device results and remaining acceptance matrix](docs/verification/phase4-app-completion.md) before resuming.** On iPhone, the existing owner opened the hosted feeder, confirmed the connection, restored the session after a cold restart, saw saved history, lost and regained cloud connectivity with saved readings retained, and signed out to a clean Welcome back screen on relaunch. The last hosted status was Dec 26 at 15:22:31 EST. Stale was correct while the Pi remained isolated. Expo Go displayed the development-build notice and disabled notification switches.
+
+**Use the main app on port 8413.** Expo Go may call it Cat Feeder. Home is the real dashboard. The separate QA server on 8414 was stopped. The hosted app on 8413 used its existing Supabase public settings. AI was correctly unavailable without a trusted HTTPS origin. The user selected fixtures for expanded testing. The separate QA Kitchen and QA Office project on 8414 used synthetic sessions and memory-only AI responses. The iPhone walkthrough confirmed the bowl metadata and decline path, History summary and assistant response. No real provider, paid call, uploaded image, production change, hosted permission write or Pi operation in this follow-up.
+
+**Fixes.** Sign-out now proceeds if push cleanup fails or times out. Resume and token refresh recheck feeder assignments. Active iOS screens request announcements for auth and AI outcomes. Bowls uses distinct keys for feeding and analysis. The desktop rerun passed 62 UI tests, TypeScript, both offline native exports and 46 portable backend tests including the private model, with no skips. Earlier 90-test Pi results are recorded below.
+
+**Native UI finding.** The user reported invisible switches and no obvious save confirmation. The nested test copy had omitted PanelUI switch sizing. Correcting its source path restored the same compiled stylesheet as the main app. AI settings now show On/Off text and a checkmarked confirmation at the save position. All five switches, save and refresh passed desktop interaction checks in light and dark themes. The final iPhone switch and save flow, VoiceOver, Dynamic Type, second-feeder switch and full visual comparison remain open. The 320-pixel enlarged web stress test still ellipsizes two tab captions.
+
+**Outstanding.** Hosted multi-account testing needs additional approved fixtures. Push registration and delivery need a configured development build and authorized database support. Android hardware was unavailable. Real AI requires a trusted gateway, privacy and budget checks and separate approval before spending. Independent physical food accuracy and hardware acceptance remain in Phase 6.
+
+## Milestone 4.13 · December 27, 2026
+
+**Current state.** The Pi is powered on. After the approved [offline restore](#repeat-the-offline-restore-after-a-future-reboot), the installed gateway on 8000 and loopback simulator on 8014 are active with private devices and outbound connects blocked. The pinned manifest, 28 checksums and runtime database checks passed. Both APIs returned status and their saved latest detections after cleanup. Two simulator results matched the backup, with no schedules or runs. Do not repeat the restore while active. No installed code changes, production deployment, paid requests, physical feeds or shutdown.
+
+**[T16 / AC-12 evidence and remaining checks](docs/verification/phase4-ai-integration.md).** Figma/PanelUI refinement, 58 UI tests, TypeScript, Android and iOS exports, 46 portable Python tests and 90 isolated Pi tests passed with zero skips. An iPhone opened the local app in Expo Go, read the shadow result and resumed polling after an outage. Status took 37 ms median and 52 ms p95 on the phone. The CLI needed its existing Expo login visible. Keep PawPlate dotenv and hosted credentials out of this preview.
+
+**Physical and replay checks.** Six dark captures failed quality screening. After lighting was restored, six captures ran inference. A separate six-capture count on the same stationary empty bowl ranked empty first on all six, with a 3.051 s median and 3.161 s p95 including capture and persistence. All public results stayed unclear. Replayed 80 verified private images. Peak observed temperature was 62.322 °C with no throttling. Both approved temporary directories, copied private artifacts and preview services were removed. Only the original offline services remain running.
+
+**Original run.** Signed-in AI screens initially used desktop fixtures. See the signed-in follow-up above for subsequent iPhone evidence. Keep provider use, commissioning and deployment gated. Phase 5 retains sustained performance tests and Phase 6 independent physical food accuracy and hardware interlocks.
+
+## Milestones 4.10–4.12 · December 27, 2026
+
+Desktop implementation on `20261227-AI_Extension`. The [gateway contracts](backend/AI_INTEGRATION.md#history-assistant-and-owner-controls) and [ADR 0017](docs/adr/0017-feeder-insights-and-permissions.md) cover the single-feeder gateway, operator policies and the private ledger. No live changes. The December 26 shutdown was the last recorded state before 4.13.
+
+| Checkpoint | Verified on Windows before proceeding | Behavior |
+| --- | --- | --- |
+| 4.10 · T13 / AC-09 | 56 UI and 36 Python tests, TypeScript and both Expo exports | Signed-in History uses the selected feeder and rolling 1, 7 or 30 day interval. Scan counts, schedule changes, requests and completions are calculated from records. Comparing halves requires sufficient completions. An optional paid highlight can select a reported count. No consumption inference. |
+| 4.11 · T14 / AC-10 | 57 UI and 39 Python tests, TypeScript and both Expo exports | A read-only assistant handles a restricted set of English questions. Only the normalized question goes to the model. Answers use owner-scoped records for connectivity, bowl scans, remote schedules or activity, with timestamps and stale or missing data indicated. Tested refusals, stored instructions, invalid model output, missing context and disabled policy. |
+| 4.12 · T15 / AC-11 | Final candidate passed 58 UI and 46 Python tests, TypeScript and both Expo exports, zero skips | Settings reads and saves versioned permissions and shows server limits, usage, held reservations and reconciled cost estimates. Tested owner changes, permission conflicts and revocation, policy expiry, cumulative and rate caps, concurrent duplicate requests, timeouts, restart and legacy ledger migration. |
+
+**Review and retest.** Independent review reproduced duplicate scan events, a feed crossing the interval boundary and loss of ownership after reservation. Regression tests now verify one scan per source ID, separate request and completion counts by the respective timestamps, and zero provider dispatch with no charge when ownership is lost before sending. Rechecked all three milestones together after the fixes.
+
+**Reproduce.** In `UI/` run `npm test`, `npx tsc --noEmit` and `npx expo export --platform android --platform ios`. The desktop exports used offline mode with dotenv disabled. In a clean temporary backend copy, use the [verified private bundle procedure](backend/AI_INTEGRATION.md#verify-without-hardware) with the existing CPython 3.13 AI environment and all ten listed unittest modules. This runs real CPU smoke and shadow inference on generated pixels. Supabase Auth, Data API and OpenAI network calls use synthetic fixtures and intercepted transports.
+
+**Operational boundary.** The four managed purposes default off and require an owner grant and a separate operator policy. Old fallback policies without an owner ID fail closed. Automated fallback also needs an approved server-only ownership lookup. The legacy classifier remains independently configured and can transmit images. Keep cloud and physical actuators disabled. No Pi, hosted service, real provider, deployment or firmware operations were performed. See 4.13 above for subsequent integration checks.
+
+## Milestones 4.8 and 4.9 · December 27, 2026
+
+Desktop implementation on `20261227-AI_Extension` from merged PR #11 (`3665ffd`). The December 26 shutdown record below is preserved from `2a384e2`. No Pi connection, reboot, deployment, hosted data access, paid inference or physical operation took place.
+
+**4.8 · T11 / AC-07.** Settings and Bowls show read-only classification status. Direct scans retain source and model separately from the current mode. Older responses and cloud telemetry can lack these fields. A shadow scan remains unclear. Attempts to set a provider through the scan body fail before capture. Before starting 4.9, 54 UI tests, TypeScript, Android and iOS exports and 20 portable Python checks passed. Three private-model cases were skipped.
+
+**4.9 · T12 / AC-08 and relevant AC-11 controls.** Signed-in Bowls can check the latest eligible capture and decline or explicitly authorize one cropped upload. The [gateway contract](backend/AI_INTEGRATION.md#on-demand-bowl-analysis) and [ADR 0016](docs/adr/0016-bowl-analysis.md) describe the five-minute, current-worker, commissioned hybrid restriction. Analysis remains unavailable by default. Generated pixels and intercepted HTTP covered ownership, consent, replacement, stale and missing images, invalid responses, rate and spending limits, timeouts and duplicates. Review reproduced permission revocation after reservation and conflicting global limits. Regression checks now verify zero provider calls for both.
+
+**Final desktop checks.** From `UI/`, `npm test` passed 55 tests, `npx tsc --noEmit` passed and offline Expo exports succeeded for Android and iOS. From `backend/`, the local AI virtual environment ran `python -B -m unittest -b test_ai_detection test_ai_fallback test_simulator_cloud test_simulator_commands test_push_notifications test_bowl_analysis`. 26 passed and three private-bundle tests skipped. No native phone, Linux PTY, real model, hosted auth, provider or physical acceptance is claimed. Keep cloud and actuators disabled. Next is 4.10.
+
+**Resolved private-model checks · December 27.** The three gateway tests skipped because `PAWPLATE_S0_TEST_BUNDLE` was unset. Verified the private `pawplate-m3-s0.zip`, its extracted bundle under the sibling `PawPlate_AI/models/handoff/pawplate-m3-s0/bundle`, module, requirements and upstream test against `backend/verify_ai_release.py`. Dependency checks passed. With that variable scoped to the isolated desktop run, the six suites above plus `test_pawplate_inference` passed **33/33 in 5.812 s, zero skips**. This includes real CPU smoke and shadow inference, hybrid fallback eligibility and mapping, abstention, persistence, contention and failure handling. Tests used temporary storage, synthetic images and intercepted provider calls. No safeguards changed. No Pi access or physical accuracy claim.
+
+## Pi shutdown after offline camera testing · December 26, 2026
+
+**The Pi accepted the approved power-off request at 15:44:57 EST.** After fresh idle checks, systemd stopped the gateway and simulator. Both processes and the simulator child exited and ports 8000 and 8014 closed. The 28 backup checksums, encrypted log hash, database integrity and byte-for-byte state comparison passed again before filesystem sync. Cloud access and physical actuators stayed disabled.
+
+SSH disconnected. At 15:45:08 and 15:45:15 EST the previous address no longer responded to SSH, gateway connections or ping. Physical power status cannot be confirmed remotely. After the next boot, use the [manual offline restore](#repeat-the-offline-restore-after-a-future-reboot) for both services.
+
+### Pre-shutdown review after the camera test
+
+**15:41–15:43 EST. No local blocker observed.** The 15:22 power-off below belongs to the earlier boot.
+
+- Verified the ext4 snapshot, owner-only permissions, pinned manifest, all 28 checksums and separate encrypted log hash. The simulator credential decrypted in memory with all four values populated. No values were displayed or used for network access. All saved state files matched the working copy byte for byte. Only the expected simulator lock was extra. Both copies of both SQLite databases passed integrity and foreign key checks.
+- Dry-ran the [offline restore](#repeat-the-offline-restore-after-a-future-reboot) on the Pi with startup intercepted. Both commands matched the running units' arguments, environment settings, directories, user and restrictions. A bad manifest pin, missing database and simulated pending outcome each prevented launch.
+- Both APIs were idle on three checks. No active scan, feed, fault, scheduled run, pending local outcome or unsent scan was found. Both scans were acknowledged. No database write locks, journals, WAL files or partial simulator writes were present. The gateway, simulator and child process showed zero disk bytes written across the final sample. Cloud access remained blocked, so the current Supabase queue is unknown. Recheck it before any online restart.
+- No tests, package updates, queued systemd jobs, failed units, shutdown inhibitors, user timers or user/root crontabs were observed. Only PipeWire and WirePlumber held media handles. Routine temporary-file cleanup completed successfully at 15:43:19 EST. The final check confirmed the persistent snapshot and working state still matched.
+
+### Post-boot service checks
+
+The Pi 4 Model B booted at 15:28:12 EST. Windows could not resolve `PawPlate.local`, so SSH used the known LAN address with the saved `pawplate.local` host key. Both ports were free. The snapshot manifest, 28 checksums and private permissions passed verification. A new writable `~/.local/state/pawplate-m4/runtime-state` copy matched the preserved `state` directory. Both SQLite integrity checks passed, with two acknowledged scans, no pending outcomes, no enabled schedules and no running feeds.
+
+| Transient systemd service | Listener | Verified after the camera test |
+| --- | --- | --- |
+| `pawplate-gateway-offline` | `0.0.0.0:8000` | HTTP 200 on `/status`, existing `/latest-detection` readable, UART disabled |
+| `pawplate-simulator-offline` | `127.0.0.1:8014` | HTTP 200 on `/status`, both saved scans and latest result matched, Toronto schedules empty, simulated actuator ready, no faults |
+
+Both services remained active after SSH disconnected. They **will need a manual restart after reboot**. The installed gateway and saved simulator run unchanged. Private device views excluded camera, GPIO and serial hardware. Both units block outbound `connect`, have no cloud settings and cannot load the gateway dotenv file or simulator credential. Neither service decrypted the credential. No Supabase heartbeat is expected. The simulator databases still matched the snapshot after testing.
+
+### Camera Module 3 Wide shadow verification
+
+**Six of six real captures passed, 15:35:08–15:35:40 EST.** Before shutdown neither camera utility saw a sensor. After reboot, `rpicam-still --list-cameras` identified camera 0 as `imx708_wide` (4608 × 2592) on the host and inside the test environment. No driver or boot configuration change was needed.
+
+- Reverified the 44 candidate inputs at `8f64f4f`, private research release `pawplate-m3-s0` and model hashes. Pi `pip check` and five focused inference and shadow tests passed. The candidate ran in a separate scratch home with loopback-only networking, `PAWPLATE_AI_MODE=shadow`, no credentials, no UART or feeding workers and guards against cloud fallback and actuator calls. Neither restored service performed the captures. No AI deployment, cloud requests or physical feeding occurred.
+- Six in-process `POST /detect-food` requests used one fixed view, logical bowl 1 and a one-second pause between requests. Each produced a distinct image hash and detection ID. The 1280 × 720 RGB JPEGs passed re-encoding and the `center-v1` quality check. The central 720 × 720 crop had mean luminance 54.2–54.7 and standard deviation 35.0–35.2. MobileCLIP-S0 FP32 Tip on CPU returned four scores and a margin for every capture. All six passed the illustrative 0.02/0.04 thresholds internally.
+- Every saved result remained `unclear` with low confidence, `uncertain=true` and `food_present=false`. No candidate label or scores were exposed. Checked all six timestamped records and the latest JSON, including `GET /latest-detection` after reopening the app and in a fresh process. No partial writes or AI spend database remained. Images stayed on the Pi. The temporary test directory, captures, results and staged model were removed after verification.
+
+| Stage (ms) | Minimum | Median | Maximum |
+| --- | ---: | ---: | ---: |
+| Camera including 2 s warmup | 2369.82 | 2420.97 | 2921.32 |
+| JPEG processing | 41.20 | 43.41 | 228.26 |
+| Local classifier | 507.83 | 509.65 | 559.54 |
+| Per JSON write (12 writes) | 0.15 | 0.29 | 0.42 |
+| End-to-end request | 2949.66 | 3006.11 | 3738.62 |
+
+Startup took 749.72 ms excluding imports. The first request took 3738.62 ms. Capture dominated latency. Peak test process RSS was 268.26 MiB. SoC temperature rose from 55.5 °C to a peak of 60.9 °C. All 63 samples reported `get_throttled=0x0`. This short, unlabeled run verifies the camera path and shadow safeguards. Accuracy, threshold calibration, physical three-bowl coverage and sustained thermal headroom remain open. The December 25 continuous replay reached 78.4 °C and stopped.
+
+## Pi preservation and service restoration · December 26, 2026
+
+**Approved shutdown issued at 15:22:57 EST.** The Pi accepted the normal power-off request. Two subsequent checks found no SSH, gateway or ping response at the prior address. This confirms loss of network reachability. The subsequent offline restore is recorded above.
+
+At the initial 14:59–15:02 EST check both APIs were online. By 15:15 the host gateway on port 8000 was no longer listening, before any backup work. Its cause is unknown. Port 8014 continued serving from the original memory-backed directory until the approved graceful stop. No PawPlate boot unit was found.
+
+### Verified snapshot
+
+At 15:17 EST the simulator from `/tmp/pawplate-m4.E0OnPZ` was preserved in `~/.local/state/pawplate-m4` on the Pi's persistent ext4 filesystem. Directories are owner-only (0700) and files are 0600. This protects against loss of RAM-backed files across reboot. It is a same-device snapshot, so loss of the Pi storage or host key still requires separate recovery.
+
+- `backend/` contains 16 Python modules matching [5e1d4a1](https://github.com/Best-ECE498-Team/CatFeeder_UI/tree/5e1d4a1/backend) after line-ending normalization. `state/` contains the saved scans, images, detection index and both SQLite databases. Process IDs and the live instance lock were deliberately excluded.
+- SQLite online backups passed full integrity checks and matched the source schema and rows. All source hashes were unchanged across copying. `source.json` records the original file hashes. `launch.json` records the historical arguments. Never use its volatile state path on restart.
+- `SHA256SUMS` verifies 28 files. The recovery command below pins its hash. `simulator.cred` contains the original Supabase URL, development feeder ID, server key and remote-command setting, encrypted with systemd credentials scoped to `pawplate`. Decryption matched the live settings. A fresh read-only request using the recovered credential returned HTTP 200 for the intended feeder and three bowls. The credential and decrypted configuration never left the Pi except for normal API authentication to that project.
+- A separate encrypted diagnostic log snapshot, `diagnostic-log.cred`, was verified by decrypting and comparing bytes. It is excluded from the restore set. Its ciphertext SHA-256 is `112fab1c93a48e539c2ae628bb36ec1912d2dc8c10c7fecdef8b686137f62c8f`. Keep the root-only [systemd host key](https://www.freedesktop.org/software/systemd/man/latest/systemd-creds.html) intact. Never print the credentials, copy them to Expo or commit them.
+
+### Safety checks
+
+**15:20–15:21 EST recheck. No observed software blocker to a coordinated shutdown.** Both samples on 8014 returned HTTP 200 with no scan, actuator ready, no active faults, no schedules or runs, two acknowledged scans, zero unsent records and zero pending outcomes. The SQLite databases passed again, with no write journals or database write locks. The lifetime simulator instance lock was expected. All source and state hashes still matched the snapshot. The documented simulator wrapper also passed first-use and repeat-use checks on a disposable copy with the final launch intercepted.
+
+Port 8000 remained offline. Production had no unfinished detection writes, SQLite databases, journals or WAL files. Neither hardware device use nor running tests, package updates, systemd jobs, failed units, nonzero writeback or a shutdown-specific inhibitor were observed. No user/root crontabs or user timers were present. The next system timer was routine package maintenance at 18:56 EST.
+
+Two Supabase reads found two completed commands, zero pending or running commands, one disabled schedule, two detections and no other writer locks on the four monitored tables. The heartbeat advanced through 15:21:03 EST. Routine status writes were still active at that point.
+
+**15:22 EST final checks after approval.** The simulator was idle with no faults, active tests, hardware device users or pending outcomes. Its parent received SIGTERM and both it and its pseudo-terminal child exited. The final source and state hashes, database integrity and contents matched the persistent snapshot. Both ports were closed. Supabase still showed zero pending or running feeds, no enabled schedules and no monitored writer locks. The backup checksums and hardware idleness were rechecked, then filesystems were synced before [OS shutdown](https://www.raspberrypi.com/documentation/computers/getting-started.html#shutdown-options). Use the persistent snapshot below for recovery.
+
+### Repeat the offline restore after a future reboot
+
+Reconnect as `pawplate` using the saved SSH host key. Check `systemctl is-active pawplate-gateway-offline pawplate-simulator-offline` and `ss -ltnp` before starting anything. Omit the launch line for each active unit and investigate unexpected listeners. Preserve `runtime-state` across restarts. If missing or damaged, stop and reconcile with the verified `state` snapshot before recovery. Never overwrite newer work or enable cloud access to recover local data.
+
+The following checks the snapshot and working databases before starting the transient offline units. Investigate any failure before retrying. Keep the credentials encrypted.
+
+```sh
+(
+set -eu
+gateway="$HOME/PawPlate/backend"
+base="$HOME/.local/state/pawplate-m4"
+cd "$base"
+echo '566d43945d5da2507bddb8b145750e4e4f53b448c473e226aef9db6095fc0340  SHA256SUMS' | sha256sum -c -
+sha256sum --check --quiet SHA256SUMS
+python3 -B - <<'PY'
+import sqlite3
+from contextlib import closing
+from pathlib import Path
+
+results = Path("runtime-state/PawPlate/backend/results-simulator").resolve(strict=True)
+for name, query in [
+    ("schedules.sqlite3", "SELECT 1 FROM schedules WHERE enabled UNION ALL SELECT 1 FROM runs WHERE status='running'"),
+    ("cloud-sync.sqlite3", "SELECT 1 FROM pending_outcomes"),
+]:
+    with closing(sqlite3.connect((results / name).as_uri() + "?mode=ro", uri=True)) as db:
+        if db.execute("PRAGMA integrity_check").fetchall() != [("ok",)] or db.execute(query).fetchone():
+            raise SystemExit(f"Review database integrity or pending work in {name}")
+PY
+start_offline() {
+  unit=$1
+  workdir=$2
+  shift 2
+  sudo -n systemd-run --quiet --collect --unit="$unit" --uid=pawplate \
+    --working-directory="$workdir" -p Type=exec -p PrivateDevices=yes \
+    -p NoNewPrivileges=yes -p UMask=0077 -p 'SystemCallFilter=~connect' \
+    -p SystemCallErrorNumber=EPERM \
+    -p "InaccessiblePaths=-$gateway/.env $base/simulator.cred" \
+    /usr/bin/env -i HOME="$HOME" PATH=/usr/bin:/bin LANG=C.UTF-8 \
+    PYTHON_DOTENV_DISABLED=1 PYTHONDONTWRITEBYTECODE=1 \
+    "$gateway/venv/bin/python" -B "$@"
+}
+start_offline pawplate-gateway-offline "$gateway" -m uvicorn app:app --host 0.0.0.0 --port 8000
+start_offline pawplate-simulator-offline "$base/backend" serve_simulator.py \
+  --host 127.0.0.1 --port 8014 --timezone America/Toronto --state-dir "$base/runtime-state"
+)
+```
+
+Verify the listeners above and HTTP 200 on both local `/status` endpoints. Check `/latest-detection`, simulator `/simulator/detections` and `/simulator/schedules` against the saved state. Confirm `PrivateDevices=yes` and `SystemCallFilter=~connect` with `systemctl show` for both units. Do not send a feed or capture request to test startup.
+
+<details>
+<summary>Historical online recovery commands — require separate approval to enable cloud access and remote commands</summary>
+
+Do not use these commands during offline testing. The original launch paths were checked before shutdown with disposable state and private loopback networking. Confirm the offline units are stopped before switching modes.
+
+**Port 8000.** This was offline at preservation time. Start only if the gateway is wanted and the port is free. Use the installed production environment and existing private configuration. Leave simulator variables and UART overrides unset. The isolated test disabled dotenv and used a temporary home.
+
+```sh
+cd "$HOME/PawPlate/backend" &&
+  ./venv/bin/python -m uvicorn app:app --host 0.0.0.0 --port 8000
+```
+
+**Port 8014.** Confirm the old simulator is stopped, no unexpected commands are queued and the correct development feeder is selected. Remote commands were enabled in the saved configuration. Start only once. This restores a separate writable copy on first launch and reuses it thereafter. If a check fails, leave the simulator stopped and investigate. Do not reset `runtime-state` to an earlier snapshot after new work has occurred.
+
+```sh
+python3 -B - <<'PY'
+import hashlib, json, os, shutil, subprocess
+from pathlib import Path
+
+os.umask(0o077)
+home = Path.home()
+base = home / ".local/state/pawplate-m4"
+os.chdir(base)
+manifest = Path("SHA256SUMS")
+if hashlib.sha256(manifest.read_bytes()).hexdigest() != "566d43945d5da2507bddb8b145750e4e4f53b448c473e226aef9db6095fc0340":
+    raise SystemExit("Unexpected snapshot manifest")
+subprocess.run(["sha256sum", "--check", "--quiet", str(manifest)], check=True)
+config = json.loads(subprocess.check_output(
+    ["sudo", "-n", "systemd-creds", "decrypt", "--name=pawplate-m4", "--uid=pawplate", "-", "-"],
+    input=Path("simulator.cred").read_bytes()))
+state = base / "runtime-state"
+if not state.exists():
+    pending = base / "runtime-state.new"
+    shutil.copytree(base / "state", pending)
+    pending.rename(state)
+results = state / "PawPlate/backend/results-simulator"
+for name in ("cloud-sync.sqlite3", "schedules.sqlite3"):
+    if not (results / name).is_file():
+        raise SystemExit("Incomplete simulator state")
+env = dict(config, HOME=str(home), PATH="/usr/bin:/bin", LANG="C.UTF-8", PYTHON_DOTENV_DISABLED="1")
+python = str(home / "PawPlate/backend/venv/bin/python")
+os.chdir(base / "backend")
+os.execve(python, [python, "-B", "serve_simulator.py", "--host", "127.0.0.1",
+                   "--port", "8014", "--timezone", "America/Toronto", "--state-dir", str(state)], env)
+PY
+```
+
+Check `/status` on each intended port, the production `/latest-detection` if running, and the simulator's `/simulator/schedules` and `/simulator/detections`. Confirm the simulator stays bound to loopback, the expected records are present, the cloud heartbeat advances and no deliveries or feeds were duplicated. No feeding or capture is needed.
+
+</details>
 
 ## Hybrid AI backend · December 25, 2026
 
@@ -347,7 +601,7 @@ The [approved Cloud UI page](https://www.figma.com/design/mKTtRvWkxZHsRzkDt6LvRs
 | 07, 08, 13, 14 | Account and connection groups, scoped cloud connection test, About, notification descriptions, compact diagnostics and More diagnostics. The local setup screen tests the configured API with a status read. Only Continue locally changes mode. Local data and recovery controls remain in the simulator flow. |
 | 11, 15 | Confirmation and pending summaries, visible Close action, existing busy guards, pending request recovery and outcome checks. |
 
-Inter is loaded with Expo Font. Run `npm ci` in `UI/` after syncing the lockfile on another machine. The local [offline comparison gallery](UI/.expo/parity/PawPlate-review.html) contains 32 Figma renders, 44 baseline and 48 updated screenshots. It is under ignored `UI/.expo/parity/` on this workstation. Keep a copy before clearing Expo caches. The gallery uses Expo Router web renders of the app screens with simulated safe areas and controlled cloud, simulator and permission data. The preview supplies native wheel offset and momentum events on web. The baseline for 14 shows the former local Settings destination. Some simulator fixtures were populated further for the second pass.
+Inter is loaded with Expo Font. Run `npm ci` in `UI/` after syncing the lockfile on another machine. The local offline comparison gallery at `UI/.expo/parity/PawPlate-review.html` contains 32 Figma renders, 44 baseline and 48 updated screenshots. It is under ignored `UI/.expo/parity/` on this workstation. Keep a copy before clearing Expo caches. The gallery uses Expo Router web renders of the app screens with simulated safe areas and controlled cloud, simulator and permission data. The preview supplies native wheel offset and momentum events on web. The baseline for 14 shows the former local Settings destination. Some simulator fixtures were populated further for the second pass.
 
 All 52 UI tests passed, including scoped connection tests, switch writes, history filtering, duplicate feed prevention and schedule editing. TypeScript, Android and iOS Expo exports, both Metro development bundle requests and `git diff --check` passed. Narrow 320 × 640 previews also exercised theme switching, filters, navigation, diagnostics expansion, disabled feeding, sheet dismissal and keyboard/wheel synchronization. There is no lint script.
 

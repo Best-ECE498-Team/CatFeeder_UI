@@ -53,10 +53,11 @@ export async function saveRemoteSchedule(
   client: SupabaseClient, feederId: string, userId: string, schedule: Omit<CloudSchedule, "id">, id?: string,
 ) {
   const table = client.from("feeding_schedules");
-  const owned = { ...schedule, remote_owner: userId };
+  const { local_time, timezone, enabled } = schedule;
   const { error } = await (id
-    ? table.update(owned).eq("id", id).eq("feeder_id", feederId).eq("execute_remotely", true)
-    : table.insert({ feeder_id: feederId, ...owned, execute_remotely: true }))
+    ? table.update({ local_time, timezone, enabled }).eq("id", id).eq("feeder_id", feederId)
+        .eq("bowl_id", schedule.bowl_id).eq("execute_remotely", true)
+    : table.insert({ feeder_id: feederId, ...schedule, remote_owner: userId, execute_remotely: true }))
     .select("id").single();
   if (error) throw error;
 }

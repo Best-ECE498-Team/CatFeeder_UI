@@ -1,4 +1,4 @@
-"""One foreground, server-authorized fallback per low-margin detection."""
+"""Bounded provider requests for routine fallback and owner-requested observations."""
 import asyncio
 import base64
 import io
@@ -6,13 +6,15 @@ import json
 import logging
 import os
 import sqlite3
-from contextlib import closing
+from pathlib import Path
 from time import monotonic, time
 
 import anyio
 import httpx
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
+from ai_access import routine_owner, still_owner
+from ai_ledger import allowed_revision, ledger, reserve
 from analyze_food import FOOD_CLASS_DISPLAY_NAMES, FOOD_CLASSIFICATION_SCHEMA
 
 LOG = logging.getLogger("uvicorn.error.pawplate.ai")
@@ -20,44 +22,80 @@ SNAPSHOT = "gpt-5.4-mini-2026-03-17"
 MAX_OUTPUT = 256
 MAX_INPUT = 400_000  # Reserve the entire context at uncached rates, including image tokens.
 PURPOSE = "routine_fallback"
+ANALYSIS = "bowl_analysis"
+INSIGHTS = "insights"
+ASSISTANT = "assistant"
+PURPOSES = (PURPOSE, ANALYSIS, INSIGHTS, ASSISTANT)
 
 
-class Policy(BaseModel):
+class CloudPolicy(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     enabled: bool
+    owner_id: str
     opt_in_for: str
-    image_consent_for: str
     healthy_until: PositiveInt
     prices_until: PositiveInt
     # Operator-verified nanodollars per token including applicable uplifts.
     input_nano: int = Field(ge=750)
     output_nano: int = Field(ge=4500)
     global_limit_nano: PositiveInt
-    fallback_limit_nano: PositiveInt
     global_rpm: PositiveInt
-    fallback_rpm: PositiveInt
 
     def cost(self, inputs, outputs):
         return inputs * self.input_nano + outputs * self.output_nano
 
+    @property
+    def shared_terms(self):
+        return self.global_limit_nano, self.global_rpm, self.input_nano, self.output_nano
 
-def reserve(db, policy, key, amount):
-    # Serialize the check and charge across workers, including after a restart.
-    with db:
-        db.execute("BEGIN IMMEDIATE")
-        db.execute("""CREATE TABLE IF NOT EXISTS spend (
-            purpose TEXT, id TEXT, at REAL, cost INTEGER, halted INTEGER DEFAULT 0,
-            PRIMARY KEY(purpose, id))""")
-        now = time()
-        for scope, budget, rpm in ((None, policy.global_limit_nano, policy.global_rpm),
-                                   (PURPOSE, policy.fallback_limit_nano, policy.fallback_rpm)):
-            spent, count, halted = db.execute("""
-                SELECT coalesce(sum(cost), 0), count(*) FILTER (WHERE at >= ?), max(halted)
-                FROM spend WHERE ? IS NULL OR purpose = ?""", (now - 60, scope, scope)).fetchone()
-            if halted or spent + amount > budget or count >= rpm:
-                return False
-        return db.execute("INSERT OR IGNORE INTO spend(purpose,id,at,cost) VALUES (?,?,?,?)",
-                          (PURPOSE, key, now, amount)).rowcount == 1
+
+class Policy(CloudPolicy):
+    image_consent_for: str
+    limit_nano: PositiveInt = Field(alias="fallback_limit_nano")
+    rpm: PositiveInt = Field(alias="fallback_rpm")
+
+
+class AnalysisPolicy(CloudPolicy):
+    image_consent_for: str
+    limit_nano: PositiveInt = Field(alias="analysis_limit_nano")
+    rpm: PositiveInt = Field(alias="analysis_rpm")
+
+
+class TextPolicy(CloudPolicy):
+    data_consent_for: str
+    limit_nano: PositiveInt
+    rpm: PositiveInt
+
+
+def current_policy(purpose):
+    try:
+        if purpose == PURPOSE:
+            raw = os.environ["PAWPLATE_AI_FALLBACK"]
+            model = Policy
+        elif purpose in PURPOSES:
+            name = "ANALYSIS" if purpose == ANALYSIS else purpose.upper()
+            raw = Path(os.environ[f"PAWPLATE_AI_{name}_POLICY"]).read_text(encoding="utf-8")
+            model = AnalysisPolicy if purpose == ANALYSIS else TextPolicy
+        else:
+            return None
+        return model.model_validate(json.loads(raw, object_pairs_hook=unique_fields))
+    except (KeyError, ValueError, OSError, RecursionError):
+        return None
+
+
+def authorized_policy(purpose):
+    policy = current_policy(purpose)
+    feeder = os.getenv("PAWPLATE_AI_FEEDER_ID", "").strip()
+    if (not policy or not policy.enabled or not feeder or feeder != policy.opt_in_for
+            or feeder != (policy.data_consent_for if isinstance(policy, TextPolicy) else policy.image_consent_for)
+            or min(policy.healthy_until, policy.prices_until) <= time()
+            or not os.getenv("PAWPLATE_AI_API_KEY", "").strip()):
+        return None
+    for scope in PURPOSES:
+        other = current_policy(scope) if scope != purpose else None
+        if other and other.enabled and other.shared_terms != policy.shared_terms:
+            return None
+    return policy
 
 
 def unique_fields(pairs):
@@ -68,25 +106,47 @@ def unique_fields(pairs):
     return fields
 
 
-async def request(crop, token, deadline):
+class Revoked(Exception):
+    """The request has definitely not left the gateway."""
+
+
+def image_input(crop):
     buffer = io.BytesIO()
     # Re-encode only the center pixels, without EXIF, comments or filenames.
     pixels = crop.resize((512, 512))
     pixels.info.clear()
     pixels.save(buffer, "JPEG", quality=85)
     encoded = base64.b64encode(buffer.getvalue()).decode("ascii")
+    return {"type": "input_image", "image_url": "data:image/jpeg;base64," + encoded, "detail": "high"}
+
+
+def still_allowed(directory, policy, purpose, revision):
+    with ledger(directory) as db:
+        return (allowed_revision(db, policy, purpose) == revision
+                and authorized_policy(purpose) == policy
+                and not db.execute("SELECT 1 FROM spend WHERE halted=1").fetchone())
+
+
+async def request(crop, token, deadline, prompt, schema, policy, purpose, directory, revision, session):
+    content = [{"type": "input_text", "text": prompt}]
+    if purpose in (PURPOSE, ANALYSIS):
+        content.append(image_input(crop))
     payload = {
         "model": SNAPSHOT, "store": False, "max_output_tokens": MAX_OUTPUT,
-        "input": [{"role": "user", "content": [
-            {"type": "input_text", "text": "Classify bowl contents only. Smooth wet food is pate, chunks in "
-             "gravy are stew. For unclear, ambiguous or obstructed images set uncertain=true and confidence=low."},
-            {"type": "input_image", "image_url": "data:image/jpeg;base64," + encoded, "detail": "high"},
-        ]}],
+        "input": [{"role": "user", "content": content}],
         "text": {"format": {"type": "json_schema", "name": "bowl", "strict": True,
-                            "schema": FOOD_CLASSIFICATION_SCHEMA}},
+                            "schema": schema}},
     }
     # Direct Responses API POST. No SDK retries, redirects, proxies or conversation state.
     async with httpx.AsyncClient(trust_env=False) as client:
+        if purpose == PURPOSE:
+            verified = await routine_owner(policy.opt_in_for, policy.owner_id, deadline)
+        else:
+            verified = await still_owner(session, policy.opt_in_for, policy.owner_id, deadline)
+        if not verified:
+            raise Revoked
+        if not await asyncio.to_thread(still_allowed, directory, policy, purpose, revision):
+            raise Revoked
         remaining = deadline - monotonic()
         if remaining <= 0:
             raise TimeoutError
@@ -97,14 +157,17 @@ async def request(crop, token, deadline):
             return response.json(object_pairs_hook=unique_fields)
 
 
-def accepted(data):
+def extract_result(data):
     if data["status"] != "completed":
         return None
     message, = [item for item in data["output"] if item["type"] == "message"]
     content, = message["content"]
     if message["status"] != "completed" or content["type"] != "output_text":
         return None
-    result = json.loads(content["text"], object_pairs_hook=unique_fields)
+    return json.loads(content["text"], object_pairs_hook=unique_fields)
+
+
+def accepted(result):
     if (set(result) == set(FOOD_CLASSIFICATION_SCHEMA["required"])
             and result["food_class"] in FOOD_CLASS_DISPLAY_NAMES
             and result["confidence"] in ("medium", "high") and result["uncertain"] is False
@@ -113,30 +176,43 @@ def accepted(data):
     return None
 
 
-def fallback(crop, detection_id, deadline, results_dir):
+def fallback(crop, detection_id, deadline, results_dir, policy):
+    if not policy or policy != authorized_policy(PURPOSE):
+        return None
+    prompt = ("Classify bowl contents only. Smooth wet food is pate, chunks in "
+              "gravy are stew. For unclear, ambiguous or obstructed images set uncertain=true and confidence=low.")
+    return dispatch(crop, detection_id, deadline, results_dir, policy, PURPOSE, prompt,
+                    FOOD_CLASSIFICATION_SCHEMA, accepted)
+
+
+def dispatch(crop, detection_id, deadline, results_dir, policy, purpose, prompt, schema, validate, *, session=None):
     start = monotonic()
     outcome, cost, inputs, outputs = "denied", 0, None, None
     try:
-        policy = Policy.model_validate(json.loads(os.environ.get("PAWPLATE_AI_FALLBACK", "{}"),
-                                                  object_pairs_hook=unique_fields))
-        feeder = os.getenv("PAWPLATE_AI_FEEDER_ID", "").strip()
+        if policy is None or deadline <= start:
+            return None
         token = os.getenv("PAWPLATE_AI_API_KEY", "").strip()
         expires = min(policy.healthy_until, policy.prices_until)
-        if (not policy.enabled or not feeder or feeder != policy.opt_in_for or feeder != policy.image_consent_for
-                or not token or expires <= time() or deadline <= start):
-            return None
         deadline = min(deadline, start + 3, start + expires - time())
         amount = policy.cost(MAX_INPUT, MAX_OUTPUT)
-        with closing(sqlite3.connect(results_dir / "ai-spend.sqlite3", timeout=.1)) as db:
-            if not reserve(db, policy, detection_id, amount):
+        with ledger(results_dir) as db:
+            revision = reserve(db, policy, detection_id, amount, purpose)
+            if not revision:
                 return None
             # Keep the full charge on timeout, missing usage, crash or uncertain billing.
             cost, outcome = amount, "unavailable"
             # Use FastAPI's loop so a timed-out DNS lookup cannot delay worker shutdown.
-            data = anyio.from_thread.run(request, crop, token, deadline)
+            try:
+                data = anyio.from_thread.run(request, crop, token, deadline, prompt, schema, policy, purpose,
+                                             results_dir, revision, session)
+            except Revoked:
+                with db:
+                    db.execute("DELETE FROM spend WHERE purpose=? AND id=?", (purpose, detection_id))
+                cost, outcome = 0, "denied"
+                return None
             if data.get("model") != SNAPSHOT:
                 with db:
-                    db.execute("UPDATE spend SET halted=1 WHERE purpose=? AND id=?", (PURPOSE, detection_id))
+                    db.execute("UPDATE spend SET halted=1 WHERE purpose=? AND id=?", (purpose, detection_id))
                 return None
             usage = data["usage"]
             counts = usage["input_tokens"], usage["output_tokens"]
@@ -148,11 +224,11 @@ def fallback(crop, detection_id, deadline, results_dir):
             if not halt:
                 cost = policy.cost(inputs, outputs)
             with db:
-                db.execute("UPDATE spend SET cost=?, halted=? WHERE purpose=? AND id=?",
-                           (cost, halt, PURPOSE, detection_id))
+                db.execute("UPDATE spend SET cost=?, halted=?, settled=? WHERE purpose=? AND id=?",
+                           (cost, halt, not halt, purpose, detection_id))
             if halt or monotonic() >= deadline:
                 return None
-            answer = accepted(data)
+            answer = validate(extract_result(data))
             outcome = "accepted" if answer else "unclear"
             return answer
     except (KeyError, ValueError, TypeError, AttributeError, OverflowError, RuntimeError, OSError,
@@ -161,4 +237,4 @@ def fallback(crop, detection_id, deadline, results_dir):
         return None
     finally:
         LOG.info("purpose=%s id=%s model=%s outcome=%s seconds=%.3f in=%s out=%s nano_usd=%s",
-                 PURPOSE, detection_id, SNAPSHOT, outcome, monotonic() - start, inputs, outputs, cost)
+                 purpose, detection_id, SNAPSHOT, outcome, monotonic() - start, inputs, outputs, cost)

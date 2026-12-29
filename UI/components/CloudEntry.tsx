@@ -2,7 +2,7 @@ import { router } from "expo-router";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { removeInstallationNotifications } from "../services/feederNotifications";
+import { signOutOfPawPlate } from "../services/feederNotifications";
 import { cloudClient } from "../services/cloudSession";
 import { useCloudWorkspace } from "../state/CloudWorkspace";
 import { CloudAccountCard } from "./CloudAccountCard";
@@ -86,9 +86,7 @@ function FeederChooser() {
         {error ? <Text style={design.error} accessibilityLiveRegion="polite">{error}</Text> : null}
         <FeederButton accessibilityRole="button" style={[design.button, styles.signOut]} onPress={() => {
           if (!session || !cloudClient) return;
-          const client = cloudClient;
-          void removeInstallationNotifications(session.user.id).then(() => client.auth.signOut({ scope: "local" }))
-            .then(({ error: failure }) => { if (failure) throw failure; })
+          void signOutOfPawPlate(session.user.id)
             .catch(() => setError("Could not sign out. Try again."));
         }}>
           <Text style={[design.buttonText, design.secondaryText]}>Sign out of PawPlate</Text>

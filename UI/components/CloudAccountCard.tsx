@@ -1,8 +1,9 @@
+import { useStatusAnnouncement } from "./useStatusAnnouncement";
 import { isAuthError, isAuthRetryableFetchError, type SupabaseClient } from "@supabase/supabase-js";
 import { useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { useCloudWorkspace } from "../state/CloudWorkspace";
-import { removeInstallationNotifications } from "../services/feederNotifications";
+import { signOutOfPawPlate } from "../services/feederNotifications";
 import { cloudClient } from "../services/cloudSession";
 import { type FeederTheme, useFeederStyles } from "./feederDesign";
 import { FeederInput, FeederButton } from "./feederPrimitives";
@@ -36,6 +37,7 @@ function Account({ client, hideHeading }: { client: SupabaseClient; hideHeading:
   const [confirmationPending, setConfirmationPending] = useState(false);
   const [error, setError] = useState("");
   const [message, setMessage] = useState("");
+  useStatusAnnouncement(error || message);
   const disabled = !!busy || (!session && (!email.trim() || !password));
 
   async function changeSession() {
@@ -45,9 +47,7 @@ function Account({ client, hideHeading }: { client: SupabaseClient; hideHeading:
     setMessage("");
     try {
       if (session) {
-        await removeInstallationNotifications(session.user.id);
-        const result = await client.auth.signOut({ scope: "local" });
-        if (result.error) throw result.error;
+        await signOutOfPawPlate(session.user.id);
       } else {
         const credentials = { email: email.trim(), password };
         const result = creating ? await client.auth.signUp(credentials) : await client.auth.signInWithPassword(credentials);
