@@ -28,9 +28,17 @@ function mount(Component, getContext, getCloudWorkspace) {
   }
 
   read();
-  for (const effect of render.effects) effect();
+  for (const effect of render.effects.splice(0)) effect();
   return {
     read,
+    update() {
+      render.updating = true;
+      const view = read();
+      render.updating = false;
+      for (const effect of render.effects.splice(0)) effect();
+      return view;
+    },
+    unmount() { for (const slot of render.slots) slot.cleanup?.(); },
     focus() { blur = render.focusEffects.map((effect) => effect()); },
     blur() { blur.forEach((cleanup) => cleanup?.()); blur = []; },
   };
@@ -53,11 +61,14 @@ export function useState(initialValue) {
   }];
 }
 
-export function useEffect(effect) {
-  const slot = useSlot(false);
-  if (!slot.current) {
-    currentRender.effects.push(effect);
-    slot.current = true;
+export function useEffect(effect, deps) {
+  const slot = useSlot(null);
+  if (!slot.current || (currentRender.updating && (!deps || deps.some((dep, i) => !Object.is(dep, slot.current[i]))))) {
+    currentRender.effects.push(() => {
+      slot.cleanup?.();
+      slot.cleanup = effect();
+    });
+    slot.current = deps ?? [];
   }
 }
 

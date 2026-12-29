@@ -1,7 +1,7 @@
 import { FeederSelector } from "../../components/FeederSelector";
 import { router, useLocalSearchParams } from "expo-router";
 import { useRef, useState, type ReactNode } from "react";
-import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 
 import { FeederIcon, formatTime, ScreenHeading, type FeederTheme, useFeederStyles } from "../../components/feederDesign";
 import { FeederButton, FeederCard } from "../../components/feederPrimitives";
@@ -192,10 +192,13 @@ function Reading({ label, value, last, compact, status }: {
   label: string; value: string; last?: boolean; compact?: boolean; status?: boolean;
 }) {
   const { design, styles } = useFeederStyles(makeStyles);
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < 360;
   return (
-    <View style={[design.row, !compact && styles.reading, !compact && !last && design.divider]}>
-      <Text style={[status ? design.label : design.detail, styles.grow]}>{label}</Text>
-      <Text selectable style={[styles.readingValue, status && (["Online", "Normal", "None"].includes(value) ? design.secondaryText : design.error)]}>{value}</Text>
+    <View style={[stacked ? styles.stack : design.row, !compact && styles.reading, !compact && !last && design.divider]}>
+      <Text style={[status ? design.label : design.detail, !stacked && styles.grow]}>{label}</Text>
+      <Text selectable style={[styles.readingValue, !stacked && styles.inlineValue,
+        status && (["Online", "Normal", "None"].includes(value) ? design.secondaryText : design.error)]}>{value}</Text>
     </View>
   );
 }
@@ -213,5 +216,7 @@ const makeStyles = ({ colors }: FeederTheme) => StyleSheet.create({
   title: { color: colors.ink, fontWeight: "700", fontSize: 17 },
   card: { paddingHorizontal: 15 },
   reading: { minHeight: 42, paddingVertical: 7 },
-  readingValue: { maxWidth: "56%", color: colors.ink, fontSize: 14, fontFamily: "Inter_600SemiBold", textAlign: "right" },
+  stack: { flexDirection: "column", gap: 2 },
+  readingValue: { color: colors.ink, fontSize: 14, fontFamily: "Inter_600SemiBold" },
+  inlineValue: { maxWidth: "56%", textAlign: "right" },
 });

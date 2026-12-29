@@ -5,6 +5,7 @@
   "main": "expo-router/entry",
   "scripts": {
     "start": "expo start",
+    "qa": "node tests/qa/start.cjs",
     "test": "node --test tests/pawplate.test.mjs"
   },
   "dependencies": {

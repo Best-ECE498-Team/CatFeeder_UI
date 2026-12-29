@@ -98,7 +98,7 @@ export function LocalDashboard() {
             {`${upcoming.day} · Bowl ${upcoming.bowlId}${food ? " · " + foodLabel(food.analysis.foodClass) : ""}`}
           </Text> : null}
         </View>
-        {width >= 350 && fontScale <= 1.3 ? <PawPlateCat /> : null}
+        <PawPlateCat compact={width < 350 || fontScale > 1.3} />
       </Pressable>
       <FeederOverview hardware={hardware} faults={faults} operation={operation}
         stale={faultStatusIsStale || connectionState !== "connected"} temperaturesAreStale={temperaturesAreStale}

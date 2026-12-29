@@ -18,12 +18,12 @@ ACTIVE = dict(PAWPLATE_AI_MODE="local_only", PAWPLATE_AI_CALIBRATION="pawplate-m
 
 
 @unittest.skipUnless(importlib.util.find_spec("onnxruntime"), "install inference requirements")
-class DetectionTests(unittest.TestCase):
+class GatewayFixture(unittest.TestCase):
     def setUp(self):
         import pawplate_inference as ai
         self.ai = ai
         scratch = Path(self.enterContext(TemporaryDirectory()))
-        self.enterContext(patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1",
+        self.enterContext(patch.dict(os.environ, {"PYTHON_DOTENV_DISABLED": "1", "SystemRoot": os.getenv("SystemRoot", ""),
                                                  "PAWPLATE_AI_BUNDLE": BUNDLE or str(scratch)}, clear=True))
         self.enterContext(patch.object(Path, "home", return_value=scratch))
         # Windows asyncio creates a loopback socket pair for its event loop.
@@ -49,14 +49,44 @@ class DetectionTests(unittest.TestCase):
     def scan(self, client):
         return client.post("/detect-food", json={"bowl_id": 2})
 
+class DetectionTests(GatewayFixture):
     def test_existing_install_uses_previous_classifier(self):
         with TestClient(self.api.app) as client:
-            self.assertEqual(self.scan(client).json()["analysis"], {"legacy": True})
+            self.assertEqual(client.get("/status").json()["food_detection"], "unavailable")
+            os.environ["OPENAI_API_KEY"] = "fixture"
+            self.assertEqual(client.get("/status").json()["food_detection"], "legacy")
+            result = self.scan(client).json()
+            self.assertEqual(result["analysis"], {"legacy": True})
+            self.assertEqual(result["detection_source"], "legacy")
+
+    def test_mode_is_read_only_and_source_survives_reload(self):
+        import ai_detection
+        import ai_fallback
+        os.environ.update(ACTIVE)
+        for mode in ("shadow", "local_only", "hybrid"):
+            os.environ["PAWPLATE_AI_MODE"] = mode
+            with (patch.object(ai_detection, "verify_bundle"), patch.object(ai_detection, "LocalClassifier") as init,
+                  patch.object(ai_fallback, "fallback", return_value=("milk_bowl", "medium")),
+                  TestClient(self.api.app) as client):
+                init.return_value.classify.return_value = self.ai.LocalDecision("unclear", "low", (), .01, "low_margin")
+                self.assertEqual(client.post("/detect-food", json={"ai_mode": "hybrid"}).status_code, 422)
+                self.assertEqual(client.post("/status", json={"food_detection": "hybrid"}).status_code, 405)
+                self.assertEqual(client.get("/status").json()["food_detection"], mode)
+                result = self.scan(client).json()
+                self.assertEqual(result["detection_source"], {"shadow": "shadow", "local_only": "local",
+                                                             "hybrid": "cloud"}[mode])
+                self.assertEqual(result["analysis"]["uncertain"], mode != "hybrid")
+                self.assertEqual(client.get("/latest-detection").json(), result)
+        self.assertEqual(self.camera.call_count, 3)
 
     def test_invalid_configuration_or_bundle_fails_closed_before_capture(self):
         for config in ({"PAWPLATE_AI_MODE": "unknown"}, {"PAWPLATE_AI_MODE": "local_only"},
                        dict(ACTIVE, PAWPLATE_AI_BUNDLE="missing"), dict(ACTIVE, PAWPLATE_AI_HIGH="nan")):
             with patch.dict(os.environ, config), TestClient(self.api.app) as client:
+                status = client.get("/status").json()
+                self.assertEqual(status["food_detection"], "unavailable")
+                if config["PAWPLATE_AI_MODE"] == "local_only":
+                    self.assertEqual(status["requested_food_detection"], "local_only")
                 self.assertEqual(self.scan(client).status_code, 503)
                 self.assertEqual(client.get("/latest-detection").status_code, 404)
                 self.assertEqual(self.api.check_food_before_feed(2)[0], "unconfirmed")
@@ -76,7 +106,8 @@ class DetectionTests(unittest.TestCase):
             with patch.object(ai_fallback, "fallback", return_value=("milk_bowl", "medium")) as dispatch:
                 before = monotonic()
                 result = self.scan(client).json()
-                crop, key, deadline, directory = dispatch.call_args.args
+                crop, key, deadline, directory, policy = dispatch.call_args.args
+                self.assertIsNone(policy)
                 self.assertEqual(crop.size, (480, 480))
                 self.assertEqual(key, result["detection_id"])
                 self.assertEqual(directory, self.api.RESULTS_DIR)
@@ -122,7 +153,7 @@ class DetectionTests(unittest.TestCase):
                 result = self.scan(client).json()
                 self.assertEqual(set(result), {"success", "detection_id", "bowl_id", "captured_at", "completed_at",
                                                "total_runtime_seconds", "captured_image_filename",
-                                               "processed_image_filename", "analysis"})
+                                               "processed_image_filename", "analysis", "detection_source"})
                 self.assertEqual(result["bowl_id"], 2)
                 analysis = result["analysis"]
                 self.assertEqual(set(analysis), {"food_class", "confidence", "uncertain", "notes", "display_name",

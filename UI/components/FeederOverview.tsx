@@ -10,7 +10,7 @@ import { Pressable, StyleSheet, Text, useWindowDimensions, View } from "react-na
 import Animated, { useReducedMotion } from "react-native-reanimated";
 import type { PawPlateStatus } from "../services/pawplateApi";
 import { CHARGE_STATE, COOLING_STATE, POWER_SOURCE } from "../state/useFeederDiagnostics";
-import { FeederIcon, useFeederTheme } from "./feederDesign";
+import { decorativeSvg, FeederIcon, useFeederTheme } from "./feederDesign";
 import { FeederCard } from "./feederPrimitives";
 
 type OverviewProps = {
@@ -38,7 +38,7 @@ type Reading = {
 export function FeederOverview({ hardware, faults, operation, stale, temperaturesAreStale, powerIsFresh, bowls, saved }: OverviewProps) {
   const { colors, design } = useFeederTheme();
   const { width, fontScale } = useWindowDimensions();
-  const compact = width / fontScale < 320;
+  const compact = width / fontScale < 360;
   const focused = useIsFocused();
   const reduceMotion = useReducedMotion();
   const power = hardware?.power;
@@ -102,7 +102,7 @@ export function FeederOverview({ hardware, faults, operation, stale, temperature
             accessible accessibilityRole="text"
             accessibilityLabel={title === value ? `${title}, Active` : [title, value, detail].filter(Boolean).join(", ")}>
             <Animated.View style={active && focused && !reduceMotion ? pulse : undefined}>
-              <Icon size={18} color={iconColor ?? color} accessible={false} />
+              <Icon size={18} color={iconColor ?? color} {...decorativeSvg} />
             </Animated.View>
             <View style={styles.reading}>
               <Text style={design.muted}>{title}</Text>

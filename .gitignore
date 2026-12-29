@@ -10,3 +10,6 @@ pawplate-m3-*.zip
 *.pt
 *.pth
 *.safetensors
+
+# Local Supabase CLI state, including project links and connection metadata.
+/supabase/.temp/

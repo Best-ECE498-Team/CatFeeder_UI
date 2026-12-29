@@ -13,6 +13,8 @@ import {
 import { FeederIcon, foodLabel, formatTime, ScreenHeading, type FeederTheme, useFeederStyles } from "../../components/feederDesign";
 import { FeederCard } from "../../components/feederPrimitives";
 import { CloudBowls } from "../../components/CloudTelemetry";
+import { BowlAnalysis } from "../../components/BowlAnalysis";
+import { useClassification } from "../../components/Classification";
 import { useCloudWorkspace } from "../../state/CloudWorkspace";
 import { ConfirmFeed, FeederSheet } from "../../components/FeederSheet";
 import { CloudFeed } from "../../components/CloudCommands";
@@ -38,7 +40,8 @@ export default function BowlsScreen() {
 }
 
 function RemoteBowls() {
-  const { design, styles } = useFeederStyles(makeStyles);
+  const { session, selected } = useCloudWorkspace();
+  const { design } = useFeederStyles(makeStyles);
   const cloudBowls = useCloudTelemetry(loadCloudBowls);
   const cloudCommands = useCloudTelemetry(loadCloudCommands);
   const cloudStatus = useCloudStatus();
@@ -53,7 +56,9 @@ function RemoteBowls() {
           userId={cloudCommands.userId} reportedAt={row?.occurred_at} stale={!fresh || cloudCommands.failed} bowls={cloudBowls?.data ?? []} />
       : <CloudBowls snapshot={cloudBowls} />}
     {cloudBowls?.failed && feeder ? <Text accessibilityRole="alert" style={design.error}>Cloud refresh failed. Any shown scans are saved results.</Text> : null}
-    <FeederCard style={[design.group, styles.scanInfo]}><Text style={design.detail}>Bowl scans are available in local development mode.</Text></FeederCard>
+    {session && selected ? <BowlAnalysis key={`analysis:${session.user.id}:${selected.id}`}
+      feederId={selected.id} token={session.access_token} /> : null}
+    <View style={design.callout}><Text style={design.detail}>Use local development mode to scan bowls and see classifier details.</Text></View>
     {!cloudBowls?.data && !cloudBowls?.failed ? <Text style={design.muted}>Loading bowl results...</Text> : null}
   </ScrollView>;
 }
@@ -61,8 +66,8 @@ function RemoteBowls() {
 export function LocalBowls() {
   const { design, styles } = useFeederStyles(makeStyles);
   const {
-    bowlResults, bowlErrors, scanningBowlId, scanBowl, status, connectionState,
-    refreshStatus, manualFeed, isFeeding, runManualFeed,
+    bowlResults, bowlErrors, scanningBowlId, scanBowl, status, connectionState, refreshStatus, isStatusLoading,
+    manualFeed, isFeeding, runManualFeed,
     scanAllSimulatorBowls, isScanningAll, refreshSimulatorDetections,
   } = usePawPlate();
   const simulator = status?.manual_feeding === "simulator";
@@ -76,13 +81,15 @@ export function LocalBowls() {
   const close = () => { setTarget(undefined); setShowResult(false); };
   const [refreshMessage, setRefreshMessage] = useState("");
 
-  useFocusEffect(useCallback(() => { void refreshStatus("poll"); }, [refreshStatus]));
+  const classification = useClassification(true);
+  const needsRefresh = () => !integratedDetection && (connectionState !== "connected" ||
+    (!!status?.food_detection && !isCloudStatusFresh({ occurred_at: status.timestamp })));
   useFocusEffect(useCallback(() => {
     if (integratedDetection) void refreshSimulatorDetections();
   }, [integratedDetection, refreshSimulatorDetections]));
 
   return (
-    <ScrollView style={design.page} contentContainerStyle={styles.container}>
+    <ScrollView style={design.page} contentContainerStyle={design.cloudPage} contentInsetAdjustmentBehavior="automatic">
       <ScreenHeading title="Bowls" simulator={isSimulatorStatus(status)} />
       <FeederSheet title={target ? "Confirm feeding" : "Feeding request"} open={!!target || showResult}
         onClose={close}>
@@ -105,9 +112,22 @@ export function LocalBowls() {
         </> : null}
       </FeederSheet>
       <View style={styles.stack}>
-        {!integratedDetection ? <Text style={styles.text}>
-          {simulator ? "Choose a bowl to run a simulated feeding cycle." : "Scan each manually positioned bowl with the PawPlate camera."}
-        </Text> : null}
+        <View style={design.callout}>
+          <View style={design.row}>
+            <FeederIcon name="history-scan" />
+            <Text style={[design.label, design.flexible]} accessibilityRole="header">Bowl classification</Text>
+          </View>
+          <Text style={design.text} accessibilityLiveRegion="polite">{classification}</Text>
+          {needsRefresh() || status?.food_detection === "unavailable" ? (
+            <Pressable accessibilityRole="button" accessibilityLabel="Refresh scan mode"
+              disabled={isStatusLoading} style={design.button} onPress={() => void refreshStatus()}>
+              <Text style={design.buttonText}>{isStatusLoading ? "Refreshing…" : "Refresh scan mode"}</Text>
+            </Pressable>
+          ) : null}
+          {!integratedDetection ? <Text style={design.detail}>
+            {simulator ? "Choose a bowl to simulate feeding." : "Position each bowl under the camera before scanning."}
+          </Text> : null}
+        </View>
 
         {integratedDetection ? (
           <>
@@ -141,7 +161,7 @@ export function LocalBowls() {
           const feedStatus = bowlFeed ? (
             <View style={[styles.feedStatus, ["failed", "skipped", "unconfirmed"].includes(bowlFeed.phase) && styles.warm]}>
               <Text accessibilityLiveRegion="polite" style={design.value}>{feedTitle}</Text>
-              {bowlFeed.message ? <Text style={styles.text}>{bowlFeed.message}</Text> : null}
+            {bowlFeed.message ? <Text style={design.text}>{bowlFeed.message}</Text> : null}
               {bowlFeed.pending && !isFeeding ? (
                 <Pressable accessibilityRole="button" disabled={scanBusy} onPress={() => void runManualFeed()}
                   style={[styles.retryButton, scanBusy && styles.buttonDisabled]}>
@@ -161,10 +181,11 @@ export function LocalBowls() {
           ) : null;
           if (!simulator || integratedDetection) return (
             <BowlScanCard key={bowlId} bowlId={bowlId} detection={bowlResults[bowlId]} errorMessage={bowlErrors[bowlId]}
-              isAnyScanRunning={scanBusy} isScanning={scanningBowlId === bowlId} onScan={scanBowl} feed={feed} feedStatus={feedStatus} />
+              scanDisabled={scanBusy || needsRefresh() || status?.food_detection === "unavailable"} isScanning={scanningBowlId === bowlId}
+              onScan={id => needsRefresh() ? refreshStatus() : scanBowl(id)} feed={feed} feedStatus={feedStatus} />
           );
           return (
-            <View key={bowlId} style={styles.card}>
+            <View key={bowlId} style={[design.card, design.inset]}>
               <Text style={styles.cardTitle}>Bowl {bowlId}</Text>
               <View style={styles.bowlActions}>{feed}</View>
               {feedStatus}
@@ -180,7 +201,7 @@ function BowlScanCard({
   bowlId,
   detection,
   errorMessage,
-  isAnyScanRunning,
+  scanDisabled,
   isScanning,
   onScan,
   feed,
@@ -189,7 +210,7 @@ function BowlScanCard({
   bowlId: BowlId;
   detection: FoodDetectionResponse | null;
   errorMessage: string | null;
-  isAnyScanRunning: boolean;
+  scanDisabled: boolean;
   isScanning: boolean;
   onScan: (bowlId: BowlId) => void;
   feed?: ReactNode;
@@ -197,13 +218,13 @@ function BowlScanCard({
 }) {
   const { colors, design, styles } = useFeederStyles(makeStyles);
   return (
-    <View style={styles.card}>
-      <View style={design.row}>
+    <FeederCard style={[design.card, design.inset]}>
+      <View style={[design.row, { flexWrap: "wrap" }]}>
         <View style={[design.iconTile, styles.bowlTile, bowlId === 1 && styles.warm, bowlId === 3 && styles.neutral]}>
           <FeederIcon name={`bowl-${bowlId}`} size={27} />
         </View>
-        <Text style={[styles.cardTitle, styles.action]}>Bowl {bowlId}</Text>
-        {detection ? <Text style={[design.badge, styles.contentBadge]}>{foodLabel(detection.analysis.foodClass)}</Text> : null}
+        <Text accessibilityRole="header" style={[styles.cardTitle, styles.action]}>Bowl {bowlId}</Text>
+        {detection ? <Text style={[design.badge, styles.contentBadge]}>{detection.analysis.uncertain ? "Unclear" : foodLabel(detection.analysis.foodClass)}</Text> : null}
       </View>
       {isScanning ? (
         <View style={styles.inlineLoading}>
@@ -220,10 +241,10 @@ function BowlScanCard({
             style={({ pressed }) => [
               styles.retryButton,
               pressed ? styles.buttonPressed : null,
-              isAnyScanRunning ? styles.buttonDisabled : null,
+              scanDisabled ? styles.buttonDisabled : null,
             ]}
             onPress={() => onScan(bowlId)}
-            disabled={isAnyScanRunning}
+            disabled={scanDisabled}
           >
             <Text style={styles.retryButtonText}>Try Again</Text>
           </Pressable>
@@ -243,10 +264,10 @@ function BowlScanCard({
             styles.retryButton,
             styles.action,
             pressed ? styles.buttonPressed : null,
-            isAnyScanRunning ? styles.buttonDisabled : null,
+            scanDisabled ? styles.buttonDisabled : null,
           ]}
           onPress={() => onScan(bowlId)}
-          disabled={isAnyScanRunning}
+          disabled={scanDisabled}
         >
           <Text style={styles.retryButtonText}>
             {isScanning ? "Scanning…" : "Scan"}
@@ -255,22 +276,31 @@ function BowlScanCard({
         {feed}
       </View>
       {feedStatus}
-    </View>
+    </FeederCard>
   );
 }
+
+const sources = { legacy: "Legacy cloud", shadow: "Shadow", local: "Local", cloud: "Cloud fallback", simulator: "Simulator" };
 
 function FoodDetectionResult({
   detection,
 }: {
   detection: FoodDetectionResponse;
 }) {
-  const { styles } = useFeederStyles(makeStyles);
+  const { design, styles } = useFeederStyles(makeStyles);
+  const source = detection.detectionSource && sources[detection.detectionSource];
+  const provenance = [source, detection.analysis.modelUsed].filter(Boolean).join(" · ");
+  const captured = new Date(detection.capturedAt);
   return (
     <View style={styles.result}>
-      <Text style={styles.mutedText}>
-        {`Scanned at ${formatTime(detection.capturedAt)} · ${getConfidenceDisplayName(detection.analysis.confidence)}`}
-      </Text>
-      {detection.analysis.uncertain ? (
+      <View style={design.split}>
+        <Text style={[design.label, design.secondaryText]}>{getConfidenceDisplayName(detection.analysis.confidence)}</Text>
+        {Number.isFinite(captured.getTime()) ? <Text style={[design.caption, design.numeric]}>
+          {captured.toLocaleDateString()} · {formatTime(detection.capturedAt)}
+        </Text> : null}
+      </View>
+      {provenance ? <Text selectable style={design.detail}>{provenance}</Text> : null}
+      {detection.analysis.uncertain && detection.detectionSource !== "shadow" ? (
         <Text style={styles.warningText}>
           The image was unclear. Check the bowl position and try again.
         </Text>
@@ -284,12 +314,8 @@ function FoodDetectionResult({
 }
 
 const makeStyles = ({ colors, design }: FeederTheme) => StyleSheet.create({
-  container: design.container,
-  scanInfo: { padding: 12, backgroundColor: colors.mint },
-  stack: { gap: 15 },
-  text: design.text,
-  card: { ...design.card, padding: 15, gap: 15 },
-  cardTitle: { ...design.value, fontSize: 17 },
+  stack: { gap: 12 },
+  cardTitle: { ...design.groupTitle, fontSize: 16 },
   bowlTile: { width: 45, height: 45, borderRadius: 14 },
   warm: { backgroundColor: colors.peach },
   neutral: { backgroundColor: colors.background },

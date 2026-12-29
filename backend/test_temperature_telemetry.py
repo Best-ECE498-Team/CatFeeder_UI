@@ -115,6 +115,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertIsNone(w.status()["sample_age_ms"])
         self.assertIsNone(w.status()["temperatures"]["heater_ntc"]["celsius"])
 
+    @patch.dict("os.environ", {"PAWPLATE_AI_MODE": "legacy", "OPENAI_API_KEY": ""})
     def test_http(self):
         asyncio.run(self.check_http())
 
@@ -127,9 +128,13 @@ class TelemetryTests(unittest.TestCase):
                     await asyncio.sleep(0.01)
             response = request.result()
             self.assertEqual(response.status_code, 200)
-            return response.json()
+            status = response.json()
+            self.assertEqual(status["food_detection"], "unavailable")
+            self.assertEqual(status["requested_food_detection"], "legacy")
+            return status
 
         keys = set("device connected raspberry_pi_ip classification_classes detection_in_progress latest_detection_available timestamp".split())
+        keys.update({"food_detection", "requested_food_detection"})
         entered, release = Event(), Event()
         def slow(deadline):
             entered.set()

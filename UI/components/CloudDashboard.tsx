@@ -25,6 +25,7 @@ export function CloudDashboard() {
   const meal = nextCloudFeeding(commands?.data?.[0], Date.now());
   const mealBowl = bowls?.data?.find((bowl) => bowl.id === meal?.bowlId);
   const scheduleStale = offline || commands?.failed;
+  const compact = width / fontScale < 360;
   const faults = row?.details?.faults;
   const runs = commands?.failed ? undefined : commands?.data?.[0]?.simulator_feed_requests;
   const activity = row?.details?.scanning;
@@ -47,7 +48,9 @@ export function CloudDashboard() {
           <Text accessibilityRole="header" style={design.error}>
             {status?.failed ? "Cloud connection unavailable" : "Feeder status is out of date"}
           </Text>
-          <Text style={design.muted}>{row ? `Last reported at ${formatTime(row.occurred_at)}` : "No cloud readings are available."}</Text>
+          <Text style={design.muted}>{row && Number.isFinite(Date.parse(row.occurred_at))
+            ? `Last reported · ${new Date(row.occurred_at).toLocaleDateString()} ${formatTime(row.occurred_at)}`
+            : "No cloud readings are available."}</Text>
         </View>
         <FeederButton accessibilityRole="button" variant="secondary" accessibilityLabel="Retry connection" style={styles.retryButton} onPress={() => {
           status?.refresh(); bowls?.refresh(); commands?.refresh();
@@ -60,11 +63,11 @@ export function CloudDashboard() {
           {recent ? "" : "Last reported: "}{FAULT_MESSAGES[fault]}
         </Text>)}
       </FeederCard> : null}
-      <Pressable accessibilityRole="button" accessibilityLabel="View feeding schedule" style={scheduleStale ? [design.card, styles.savedMeal] : styles.hero}
+      <Pressable accessibilityRole="button" accessibilityHint="View feeding schedule" style={scheduleStale ? [design.card, styles.savedMeal] : styles.hero}
         onPress={() => router.navigate("/schedule")}>
         <View style={styles.grow}>
           <Text style={design.detail}>{scheduleStale && commands?.data ? "Last reported schedule" : "Next feeding"}</Text>
-          <Text style={[design.screenTitle, styles.meal, scheduleStale && styles.compactMeal]}>
+          <Text style={[design.screenTitle, styles.meal, (scheduleStale || compact) && styles.compactMeal]}>
             {meal?.time ?? (commands?.data ? "No upcoming schedule" : "Not available")}
             {scheduleStale && mealBowl ? ` · Bowl ${mealBowl.position}` : ""}
           </Text>
@@ -74,8 +77,8 @@ export function CloudDashboard() {
               {mealBowl && meal.timezone !== Intl.DateTimeFormat().resolvedOptions().timeZone ? ` · ${meal.timezone}` : ""}
             </Text> : null}
         </View>
-        {!scheduleStale && width >= 350 && fontScale <= 1.3 ?
-          <View style={styles.cat}><PawPlateCat /></View> : null}
+        {scheduleStale || compact ? <PawPlateCat compact /> :
+          <View style={styles.cat}><PawPlateCat /></View>}
       </Pressable>
       <FeederOverview hardware={hardware} faults={faults} operation={operation} stale={stale}
         temperaturesAreStale={temperaturesAreStale} powerIsFresh={powerIsFresh}
@@ -87,7 +90,7 @@ export function CloudDashboard() {
 const makeStyles = ({ colors }: FeederTheme) => StyleSheet.create({
   content: { gap: 8 },
   cat: { marginRight: 20, transform: [{ scale: 0.88 }] },
-  savedMeal: { padding: 12 },
+  savedMeal: { padding: 12, flexDirection: "row", alignItems: "center", gap: 8 },
   compactMeal: { fontSize: 23 },
   retryButton: { minWidth: 96, minHeight: 48 },
   grow: { flex: 1 },

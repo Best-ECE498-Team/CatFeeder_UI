@@ -7,6 +7,8 @@ import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-nati
 import Constants from "expo-constants";
 
 import { CloudAccountCard } from "../../components/CloudAccountCard";
+import { AISettings } from "../../components/AISettings";
+import { useClassification } from "../../components/Classification";
 import { ConnectionStatus } from "../../components/ConnectionStatus";
 import { FeederIcon, ScreenHeading, type FeederIconName, type FeederTheme, useFeederStyles } from "../../components/feederDesign";
 import { FeederCard, FeederButton } from "../../components/feederPrimitives";
@@ -20,6 +22,15 @@ export default function SettingsScreen() {
   const { clearBowlResults, clearHistory, connectionState, isStatusLoading, refreshStatus, status, statusError } = usePawPlate();
   const cloud = useCloudWorkspace();
   const cloudStatus = useCloudStatus();
+  const classification = useClassification(cloud.local);
+  const classificationCard = <FeederCard style={[design.group, design.inset, cloud.local && { marginTop: 12 }]}>
+    <View style={design.row}>
+      <FeederIcon name="history-scan" />
+      <Text accessibilityRole="header" style={[design.label, styles.grow]}>Bowl classification</Text>
+    </View>
+    <Text accessibilityLiveRegion="polite" style={design.text}>{classification}</Text>
+    <Text style={design.detail}>The feeder sets the mode. Confidence bands reflect model scores, not the probability of a correct scan.</Text>
+  </FeederCard>;
   const simulator = isSimulatorStatus(status);
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{ id: string; message: string }>();
@@ -72,6 +83,10 @@ export default function SettingsScreen() {
         </Pressable>)}
       </FeederCard>
       {testResult && testResult.id === cloud.selected?.id ? <Text accessibilityLiveRegion="polite" style={design.detail}>{testResult.message}</Text> : null}
+      <Text accessibilityRole="header" style={design.groupTitle}>Food detection</Text>
+      {classificationCard}
+      {cloud.session?.access_token && cloud.selected ? <AISettings key={`${cloud.session.user.id}:${cloud.selected.id}`}
+        feederId={cloud.selected.id} token={cloud.session.access_token} /> : null}
     </ScrollView>
   );
 
@@ -124,6 +139,7 @@ export default function SettingsScreen() {
           <Text style={design.muted}>{FOOD_DETECTION_TIMEOUT_MS / 1000} sec</Text>
         </View>
       </FeederCard>
+      {classificationCard}
       <Text accessibilityRole="header" style={[design.sectionTitle, design.section]}>Local data</Text>
       <FeederCard style={[design.card, styles.list]}>
         <Pressable accessibilityRole="button" style={[styles.row, design.divider]} onPress={confirmClearBowlResults}>
